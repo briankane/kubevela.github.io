@@ -124,9 +124,14 @@ function sidebarGroups(addons) {
   return [...groups].sort(([x], [y]) => rank(x) - rank(y) || x.localeCompare(y));
 }
 
+// experimentalAddons is the experimental addons by name, for a group of their own after the verified ones.
+function experimentalAddons(addons) {
+  return addons.filter((x) => x.experimental).sort((x, y) => x.name.localeCompare(y.name));
+}
+
 // menuGroups is what the phone menu lists under KubeVela Addons: each verified addon's name by category.
 function menuGroups(addons) {
   return sidebarGroups(addons).map(([category, group]) => ({ category, addons: group.map((a) => a.name) }));
 }
 
-module.exports = { loadAddonCatalog, readAddonCatalog, sidebarGroups, menuGroups, STATIC_DIR, SKIP: SKIP };
+module.exports = { loadAddonCatalog, readAddonCatalog, sidebarGroups, experimentalAddons, menuGroups, STATIC_DIR, SKIP: SKIP };
