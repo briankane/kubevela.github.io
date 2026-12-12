@@ -101,7 +101,7 @@ Platform definitions that pass objects through, `k8s-objects` and `helmchart`, c
 
 On a managed cluster, the namespaces the Application's topology places it into there count as its own, for reads and tenant writes. Grants are read on the hub only, and everything else on that cluster is refused. `vela-system` and `kube-*` namespaces on a managed cluster count as an Application's own only for an Application in that same namespace on the hub. The `configmap-local` source takes `from: hub` (the default, the Application's namespace on the hub) or `from: placement` (the placement namespace on a managed cluster).
 
-A `vela/kube` get or list that names a managed cluster reads that cluster through cluster-gateway, as the Application's user when authentication is on. That holds for every caller, policies and definitions in `vela-system` included; Until now the controller answered such a read from the hub.
+A `vela/kube` get or list that names a managed cluster reads that cluster through cluster-gateway, as the Application's user when authentication is on. That holds for every caller, policies and definitions in `vela-system` included. Until now the controller answered such a read from the hub.
 
 ## Other rules {#other-rules}
 

@@ -64,6 +64,7 @@ not resolved.
 | warn | v1.11 [configs and templates](#config-templates-and-configs) that need RBAC, a new home or a Nacos mark, templates whose [outputs](#config-outputs) v1.12 refuses, and configs bound to another namespace's template that migration [will not record](#config-migration-evidence) |
 | warn | [Addon registries](#addon-registries) that name a credential Secret other than their own, and [Helm repositories](#helm-repositories) the controller may not reach or whose certificate it may not trust |
 | warn | Applications that [pin a numbered revision](#definition-version-pins) of a definition that now sets `spec.version` |
+| warn | [ApplicationRevisions](#application-revisions) KubeVela may not have written, to review before the upgrade |
 | warn | `resource` traits that set only `cpu` or only `memory`, which v1.11 ignored and v1.12 applies |
 | warn | Applications using a definition whose `definition.oam.dev/restrict-namespaces` annotation or `definitionRestrictions` entry leaves out their namespace, and definitions whose annotation is not a valid pattern |
 | warn | Anything above that your v1.11 release already refuses, because the change was backported to it (v1.11.1 or v1.11.2) |
@@ -958,15 +959,17 @@ See [Applications outside vela-system](/docs/next/platform-engineers/auth/tenant
 The rule on revision writes applies from the upgrade on: v1.12 takes the ApplicationRevisions that
 exist when it starts as the controller's own, and an Application can reuse one whose
 `app.oam.dev/app-revision-hash` matches its spec. Review any revision KubeVela did not write before
-you upgrade, and delete it if you cannot account for it. The check lists, as `application-revisions`
+you upgrade, and delete it if you cannot account for it. If a pinned Application renders from a
+revision you delete, set a new `app.oam.dev/publishVersion` on it, so the controller writes a fresh
+one. The check lists, as `application-revisions`
 warnings, each revision named or labelled for an Application that:
 
 - is not owned by that Application (by its UID), has no `app.oam.dev/name` label, or is not named
   `<app>-v<N>`;
-- is numbered past the Application's `status.latestRevision` (the controller also leaves one there
-  when an apply has not yet succeeded);
-- carries a hash other than the one `status.latestRevision` records for it, or the same hash as
-  another of the Application's revisions;
+- is numbered past the latest revision, `status.latestRevision.revision` (the controller also leaves
+  one there when an apply has not yet succeeded);
+- is the latest revision but carries a hash other than `status.latestRevision.revisionHash`, or
+  carries the same hash as another of the Application's revisions;
 - names an Application that does not exist, which one created with that name would take.
 
 The check does not recompute the hash, which anyone can compute and which v1.12 works out
@@ -982,8 +985,9 @@ See [Version control](/docs/next/end-user/version-control/).
   Application's namespace (`legacy.crossNamespaceReads`).
 - For an Application outside `vela-system`, the `service-account` trait refuses the `escalate`, `bind`
   and `impersonate` verbs, and `*` on roles or identities (`legacy.serviceAccountRoleVerbs`). It judges
-  the Application's own namespace, not where its components are placed: a tenant Application placed
-  into `vela-system` is refused, and a `vela-system` Application placed elsewhere is not.
+  the Application's own namespace, not where its components are placed: a tenant Application whose
+  components are placed into `vela-system` is refused, and a `vela-system` Application whose
+  components are placed elsewhere is not.
 - The resource tree, status and endpoints drop Flux-labelled objects the HelmRelease or Kustomization
   does not manage (`legacy.fluxTreeLabels`).
 - A source binding with `onStaleFailure: useStale` fails when a read check refuses its refresh.
