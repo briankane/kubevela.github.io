@@ -175,7 +175,8 @@ template: {
 
 - `context.name` and `context.namespace` are the Config's name and namespace.
 - `outputs` objects are always created in the Config's namespace, whatever namespace the template
-  gives them.
+  gives them. They must be namespaced kinds the cluster serves, and only a system template in
+  `vela-system` may output RBAC objects or KubeVela kinds; see [What outputs may be](#what-outputs-may-be).
 - A Nacos block without `group` publishes to `DEFAULT_GROUP`.
 - The Nacos endpoint config is looked up in `vela-system` unless `endpoint.namespace` says
   otherwise. When set, `endpoint.namespace` must be written as a fixed string, not computed from
@@ -316,7 +317,10 @@ For each Config, the controller:
   type defaults to `/<template name>`, as in v1.11;
 - writes each `outputs` object into the Config's namespace;
 - publishes to Nacos when the template has a `nacos` block. It reads Nacos first and publishes only
-  when the content differs.
+  when the content differs. Every Nacos address it connects to (the servers, the address server and
+  what they resolve to) is checked against the workflow HTTP deny lists, and private addresses are
+  refused with `featureGates.blockPrivateHTTPAddresses` on. `NacosSynced` shows what was attempted;
+  the controller log has the server's error.
 
 The Secret and the `outputs` objects are owned by the Config. If a Secret or object of the same
 name already exists and the Config does not own it, the Config goes to `Error` with `already
@@ -324,6 +328,23 @@ exists and is not owned by this Config`; the controller never takes over an obje
 create, except the v1.11 Secret that a Config created by `vela config-template migrate` stands for,
 along with the `outputs` objects that Secret recorded. Deleting the Config deletes its Secret, its `outputs` objects and its distribution through
 garbage collection. It does not delete anything from Nacos.
+
+### What outputs may be {#what-outputs-may-be}
+
+The controller writes `outputs` with its own rights, so it holds them to what the template's author
+may be trusted with. A Config whose template breaks one of these rules goes to `Error`, with the
+reason in its status, and nothing is written:
+
+| Output | From |
+| --- | --- |
+| A namespaced kind the cluster serves | Any template |
+| RBAC objects (`rbac.authorization.k8s.io`), and kinds in `oam.dev` or any `*.oam.dev` group | A system template in `vela-system` only. A namespace-scoped template, including a v1.11 `config-template-*` ConfigMap outside `vela-system`, gets `only a system template in vela-system may emit <group> objects` |
+| A cluster-scoped kind, or a kind the cluster does not serve | No template: `output object <Kind> <name> is cluster-scoped: a config's outputs live in its namespace` |
+
+The controller also removes the `app.oam.dev/username` and `app.oam.dev/group` annotations and the
+`app.oam.dev/namespace` label from every output.
+
+Upgrading from v1.11: see [What a template's outputs may create](../upgrade-guides/v1.12/index.md#config-outputs).
 
 ## Scope: who may use a template
 
@@ -363,8 +384,10 @@ admission webhook "validating.config.oam.dev.v1alpha1.configs" denied the reques
   may use only a template in the Application's namespace or a system one.
 
 Cross-namespace uses that existed before an upgrade from v1.11 are kept when the template is
-migrated: they are listed in the template's `config.oam.dev/grandfathered-configs` annotation,
-which can lose entries but not gain them.
+migrated, if migration has evidence that KubeVela made them (a `create-config` step) or the
+operator vouches for them with `--grandfather-unverified`: they are listed in the template's
+`config.oam.dev/grandfathered-configs` annotation, which can lose entries but not gain them. See
+[Configs in other namespaces](../upgrade-guides/v1.12/config-migration.md#configs-in-other-namespaces).
 
 ## Sensitive templates
 

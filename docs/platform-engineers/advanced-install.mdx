@@ -54,6 +54,8 @@ vela install --set admissionWebhooks.certManager.enabled=true
 
 With cert-manager, the chart renders the webhooks with `admissionWebhooks.failurePolicy` (default `Fail`) from the start. Writes to Applications and definitions are refused until cert-manager has injected the CA bundle, and whenever no vela-core pod is ready. Run two or more replicas (`--set replicaCount=2`) to keep the webhook available during restarts.
 
+With `authentication.enabled`, the Application mutating webhook is always rendered with `Fail`, whatever `admissionWebhooks.failurePolicy` says, and the chart refuses `admissionWebhooks.failurePolicy=Ignore` while vela-core manages the certificate; see [Bind Identity to Application](./auth/advance.md#bind-identity-to-application).
+
 ## Admission webhook timeout
 
 The `admissionWebhookTimeout` chart value sets the timeout, in seconds, of KubeVela's admission webhooks. The default is `10`. Raise it if validation of large Applications times out, for example:

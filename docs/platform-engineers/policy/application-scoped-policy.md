@@ -139,7 +139,7 @@ The `output` field specifies what to apply to the Application:
 | `output.policies` | `[...AppPolicy]` | Replaces `spec.policies` |
 | `output.ctx` | `{[string]: _}` | Read by components, traits and workflow steps as `context.custom` |
 
-Labels and annotations are always merged with existing values. The `components`, `workflow`, and `policies` fields replace their corresponding sections entirely.
+Labels and annotations are always merged with existing values. With the `AuthenticateApplication` feature gate on, a policy cannot set or remove the identity annotations `app.oam.dev/username`, `app.oam.dev/group` and `app.oam.dev/service-account-name`: the controller drops those keys from `output.annotations`, applies the rest, and records a `PolicyOutputIgnored` Warning event on the Application. See [Bind Identity to Application](../auth/advance.md#bind-identity-to-application). The `components`, `workflow`, and `policies` fields replace their corresponding sections entirely.
 
 :::caution Advanced Use
 `output.components`, `output.workflow`, and `output.policies` are powerful escape hatches that completely replace their respective fields on the Application. This means any components, workflow steps, or policies defined by the developer will be discarded and replaced by the policy output. This should be reserved for advanced platform use cases where the platform team needs full control over the Application structure. Use with care: later policies in the execution chain will also see the replaced values, and developers may find it difficult to reason about why their Application spec is not being honoured.
