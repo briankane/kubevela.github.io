@@ -16,7 +16,7 @@ A source can import a fixed set of packages, narrower than a component's:
 | `vela/velaconfig` | KubeVela Configs |
 | `vela/base64`, `vela/cue` | Helpers |
 
-`vela/helm`, `vela/addon` and `vela/config` are not available to a source. CUE standard library packages and external packages load as they do elsewhere.
+`vela/helm`, `vela/addon` and `vela/config` are not available to a source. `vela/kube` reads are held to the Application's namespace and the namespaces that grant it, as for every definition (see [Tenant Isolation](../auth/tenant-isolation.md#reads)), and `vela/http` takes `GET`, `HEAD` and `POST`. CUE standard library packages and external packages load as they do elsewhere.
 
 Before writing your own, check whether a [built-in source](./built-in-sources.md) already does the job.
 

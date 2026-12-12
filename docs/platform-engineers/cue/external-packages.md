@@ -9,7 +9,9 @@ With a Package you can:
 - Share one function between many definitions instead of repeating the logic in each.
 - Write the provider in any language that can serve JSON over HTTP.
 
-Every definition type can import a Package: components, traits, policies, workflow steps and sources.
+Every definition type can import a Package: components, traits, policies, workflow steps and sources, except Application-scoped policies installed outside `vela-system`.
+
+The controller loads Packages only from `vela-system`, since each provider runs inside the controller for every tenant. It never loads a Package whose `spec.path` is under `vela/`, whose name is a built-in provider's, or whose name or path another Package already has. Upgrading from v1.11: see [CueX Packages](../../upgrade-guides/v1.12/index.md#packages).
 
 ## Structure of a Package
 A `Package` in CueX is a Kubernetes CustomResource (CRD) that defines an external function provider and the functions it exposes. The key attributes of `Packages` are:
@@ -287,7 +289,7 @@ curl -s -X POST http://my-cuex-server:8443/sum -H 'Content-Type: application/jso
 
 ## What the controller sends
 
-The call is made by the vela-core pod, whenever a definition that uses the Package renders, which for an Application can be every reconcile. It sends the `$params` you write, and the provider sees vela-core's network address. The [workflow HTTP limits](/workflow/next/guides/authoring/step-definition#http-limits) cover the built-in `vela/http` provider, not Package calls, so run providers inside the cluster or on an endpoint you trust. TLS isn't verified, so don't send secrets in `$params` to a provider outside a network you control.
+The call is made by the vela-core pod, whenever a definition that uses the Package renders, which for an Application can be every reconcile. It sends the `$params` you write, and the provider sees vela-core's network address. Calls go through the controller's [outbound HTTP guard](../system-operation/workflow-http-protection.md), with its timeout and response limit, and verify the provider's TLS certificate. A provider the deny lists refuse, or one with a certificate the controller does not trust, fails the render.
 
 ## Configuration Flags
 

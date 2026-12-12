@@ -17,6 +17,8 @@ With the annotation set, you can:
 | Roll back to the last version that succeeded | `vela workflow rollback <app>` |
 | Re-publish an older revision under a new version | `vela up <app> --revision <revision> --publish-version <version>` |
 
+A pinned Application renders only from a revision the controller made for it. Only vela-core, and the users the chart's `revisionWriters` lists, may create ApplicationRevisions or change what they render from, so use a `vela` CLI of the same version as vela-core. Upgrading from v1.11: see [Pinned revisions and revision writes](../upgrade-guides/v1.12/index.md#pinned-revisions).
+
 <ApplicationRevisionArch />
 
 Every published version is stored as an ApplicationRevision: a snapshot of the Application and everything it depends on, such as its ComponentDefinitions, external Policies and referenced objects.
