@@ -55,11 +55,18 @@ not resolved.
 | error | `request`, `webhook` and `notification` steps calling addresses the HTTP guard refuses, or with a timeout it refuses |
 | error | `vela-cli` steps outside the namespaces `definitionRestrictions` allows (`vela-system` by default) |
 | error | Global policies outside `vela-system`, and `policy.oam.dev/skip-global`, with `enableGlobalPolicies` and `enableApplicationScopedPolicies` on |
+| error | With [authentication](#authentication) on: admission webhooks off, a webhook `failurePolicy` of `Ignore`, or a group pattern that does not compile |
+| error | An [`--allow-resource-types`](#allow-resource-types) value v1.12 refuses at start-up, and Applications that list a policy [named like a global policy](#global-policy-names) |
+| error | Applications that auto-update and [pin a revision](#definition-version-pins) no release matches |
+| warn | With authentication on: Applications whose recorded groups the group pattern no longer admits, and policies that write [identity annotations](#policy-identity-annotations) |
+| warn | v1.11 [configs and templates](#config-templates-and-configs) that need RBAC, a new home or a Nacos mark, templates whose [outputs](#config-outputs) v1.12 refuses, and configs bound to another namespace's template that migration [will not record](#config-migration-evidence) |
+| warn | [Addon registries](#addon-registries) that name a credential Secret other than their own, and [Helm repositories](#helm-repositories) the controller may not reach or whose certificate it may not trust |
+| warn | Applications that [pin a numbered revision](#definition-version-pins) of a definition that now sets `spec.version` |
 | warn | `resource` traits that set only `cpu` or only `memory`, which v1.11 ignored and v1.12 applies |
-| warn | v1.11 [configs and templates](#config-templates-and-configs) that need RBAC, a new home or a Nacos mark |
 | warn | Applications using a definition whose `definition.oam.dev/restrict-namespaces` annotation or `definitionRestrictions` entry leaves out their namespace, and definitions whose annotation is not a valid pattern |
 | warn | Anything above that your v1.11 release already refuses, because the change was backported to it (v1.11.1 or v1.11.2) |
 | info | The CRDs to apply, `--reuse-values`, cert-manager, Argo CD, the images to mirror, and the custom step definitions to [vet](#2-check-applications-and-step-definitions-against-the-new-admission-rules) |
+| info | With authentication on, the Applications to write again before you turn on [identity signatures](#authentication); `app.oam.dev/restart-workflow` intervals [below 10 seconds](#restart-workflow-interval) |
 
 An error is something that breaks on v1.12: an update it refuses, a step that fails, a policy that
 stops applying. A warning keeps working but behaves differently, or is already broken on the version
@@ -163,7 +170,15 @@ For an air-gapped cluster, mirror the new images first; they are listed under
 Upgrade the `vela` CLI and VelaUX with the controller. Older clients drop fields new in v1.12 when
 they write (for example, `vela workflow rollback` from a v1.11 CLI removes `spec.sources`), and
 are refused when they write a migrated config (see
-[Config templates and configs](#config-templates-and-configs)).
+[Config templates and configs](#config-templates-and-configs)). A v1.11 CLI or VelaUX also reads a
+Helm addon registry that v1.12 saved without its password; see [Addon registry
+credentials](#addon-registries).
+
+The v1.12 CLI asks before it runs the Go code of a DefKit module it downloaded:
+`vela def apply-module`, `validate-module` and `gen-module` on a remote module stop when there is no
+terminal to answer. In CI, pass `--trust-module`, or list the modules you trust in
+`VELA_TRUSTED_MODULES` (comma-separated, in `GOPRIVATE` pattern syntax). Local paths are not asked
+about, but a local directory named like a module path (`github.com/org/defs`) needs a `./` prefix.
 
 ### 5. Do not edit built-in definitions in place
 
@@ -220,7 +235,8 @@ Check these changes before you upgrade:
   `outputs` objects into its own namespace, whatever namespace the template gives them. This
   applies to new Configs, including ones made from a v1.11 template that wrote objects into another
   namespace. Existing v1.11 configs are not changed, and migration reports one whose `outputs` are
-  in another namespace as `conflict`.
+  in another namespace as `conflict`. Some kinds can no longer be outputs at all; see
+  [What a template's outputs may create](#config-outputs).
 - **New configs and templates are resources.** `vela config create` and
   `vela config-template apply` create `Config` and `ConfigTemplate` resources, and fail if the CRDs
   are not installed. The `create-config` workflow step creates a `Config` owned by the Application,
@@ -230,7 +246,10 @@ Check these changes before you upgrade:
   template ConfigMap outside `vela-system` is treated as namespace-scoped, whatever its label says.
 - **Using a template from another namespace needs permission.** A new Config may use a
   namespace-scoped template from another namespace only if the user creating it can `get` that
-  ConfigTemplate. Existing v1.11 configs keep working, and migration records them as allowed. See
+  ConfigTemplate. Existing v1.11 configs keep working while they stay unmigrated. Migration records
+  one as allowed only where it has evidence that KubeVela wrote it, typically a `create-config`
+  step; configs the v1.11 CLI wrote are not recorded unless you say so. See
+  [Configs bound to a template in another namespace](#config-migration-evidence) and
   [Scope](/docs/next/reference/config-template/#scope-who-may-use-a-template).
 - **The controller publishes to Nacos.** For a template with a `nacos` block, the controller, not
   the CLI, now publishes each Config. The controller's pods must be able to reach the Nacos server
@@ -239,6 +258,13 @@ Check these changes before you upgrade:
   with reason `PublishFailed`. A Nacos outage shows only there, after the next write, not in the
   Config's phase or in `vela config list`, so monitor that condition. Deleting a Config does not
   delete its Nacos entry.
+- **Nacos and image registries are reached through the outbound HTTP guard.** Every Nacos address
+  the controller connects to (the servers, the address server and the addresses they resolve to)
+  is checked against the [workflow HTTP deny lists](#workflow), and with
+  `featureGates.blockPrivateHTTPAddresses` private addresses are refused. A Nacos server on a
+  private address needs that gate off. `NacosSynced` shows only what was attempted; the controller
+  log has the server's error. Validating an `image-registry` config follows the same rules, reads at
+  most 1 MiB in 30 seconds, and reports only the registry and the status code.
 - **Sensitive Nacos endpoints need a mark.** If the config that holds a Nacos server's address and
   credentials is sensitive, its owner must annotate it `config.oam.dev/nacos-endpoint: "true"`
   (the Config, or the v1.11 Secret if it was not migrated) before Configs can publish through it.
@@ -253,7 +279,8 @@ Check these changes before you upgrade:
   longer refused when you apply it: it is created and shows `Error` in its status until the Secret
   is fixed. Check the Config's phase after applying it, not only the apply's result. Creating any
   Config with `propertiesFrom`, or pointing an existing one at another Secret, needs `get` on the
-  Secret it names. See
+  Secret it names. When such a Config fails to render, its status names the Secret, key and field,
+  never a value, and a namespace-scoped template's validation message is left out. See
   [Properties from a Secret](/docs/next/reference/config-template/#properties-from-a-secret).
 - **Editing a legacy config migrates it.** `vela config create` on the name of an existing legacy
   config adopts it into a `Config` first, then applies your change. If it cannot be adopted (a
@@ -271,7 +298,9 @@ Check these changes before you upgrade:
   `create-config`, `delete-config`) and the `vela-config` source work on configs in the
   Application's own namespace, and can read shared system configs (in `vela-system`, or on a
   system-scope template) from anywhere. Anything else needs the `AuthenticateApplication` feature
-  gate and RBAC for the Application's user.
+  gate and RBAC for the Application's user. A `delete-config` step on a v1.11 config deletes only
+  the outputs it recorded in the config's own namespace; any it recorded elsewhere, or
+  cluster-scoped, are left in place and logged.
 - After enabling `AutoMigrateLegacyConfigs`, check for Warning events with reason `MigrationFailed`
   or `MigrationConflict` on legacy config Secrets: the sweep reports problems only there and in the
   controller log. Its `kubevela_config_migration_total{result="adopted"}` metric can read 0 after
@@ -283,6 +312,96 @@ Check these changes before you upgrade:
 - A distributed config is a copy taken when it is distributed. Changes reach the target clusters
   only when you distribute it again. Deleting a config in VelaUX leaves its distribution and the
   copies; delete the distribution first.
+
+### What a template's outputs may create {#config-outputs}
+
+The Config controller writes a template's `outputs` with its own rights, so v1.12 limits what they
+may be:
+
+- **No cluster-scoped kinds, and no kinds the cluster does not serve**, from any template in any
+  namespace, `vela-system` included. The Config goes to `Error` and nothing is written:
+  `output object <Kind> <name> is cluster-scoped: a config's outputs live in its namespace`.
+- **RBAC objects and KubeVela kinds only from a system template in `vela-system`.** A
+  namespace-scoped template, including a v1.11 `config-template-*` ConfigMap outside
+  `vela-system`, may not output `rbac.authorization.k8s.io` objects or kinds in `oam.dev` or any
+  `*.oam.dev` group: `only a system template in vela-system may emit <group> objects`.
+- **Outputs do not carry identity marks.** The `app.oam.dev/username` and `app.oam.dev/group`
+  annotations and the `app.oam.dev/namespace` label are removed from every output.
+
+A v1.11 config keeps working as long as it stays unmigrated. The rules apply to every new Config,
+every `create-config` workflow step (which fails when its Config goes to `Error`) and every config
+you migrate, since the controller then renders it again. So a template these rules refuse breaks
+the next time it is used, not at the upgrade.
+
+The pre-upgrade check reports, as `configs`, the templates whose outputs v1.12 refuses, the configs
+made from them and the `create-config` steps that use them. To fix one, have the template output a
+namespaced kind. For RBAC or KubeVela kinds, apply the template in `vela-system` as a system
+template.
+
+:::caution Known issue: the `grafana` config template
+The catalog's `grafana` config template (o11y-definitions addon) outputs prism's cluster-scoped
+`Grafana`, so every `grafana` Config goes to `Error` and the grafana addon's `Register Grafana
+Config` step fails ([kubevela/catalog#883](https://github.com/kubevela/catalog/issues/883)). Until
+the catalog fix ships, leave existing `grafana` configs unmigrated and do not re-enable the grafana
+addon. Grafana registrations already made keep working.
+:::
+
+### Configs bound to a template in another namespace {#config-migration-evidence}
+
+v1.11 let a config use a template from another namespace, and kept that binding on the config's
+Secret. Whoever can write that Secret can change what it says, so migration takes the binding as
+evidence only where it can check it:
+
+- **Recorded:** a config whose Secret an Application's ResourceTracker lists (a `create-config` step
+  wrote it), and that has not changed since v1.12 first started. Migration lists it in the new
+  ConfigTemplate's `config.oam.dev/grandfathered-configs` annotation, and it keeps working without a
+  grant.
+- **Not recorded:** any other binding from another namespace, which in practice means configs the
+  v1.11 CLI or VelaUX wrote. The template still migrates. The config is reported as `skipped`, with a
+  `MigrationBindingNotGrandfathered` Warning event on it and on the template's ConfigMap, and stays a
+  working v1.11 config. A Config for it from then on needs its author to be able to `get` the
+  ConfigTemplate.
+
+The same rule covers the objects a config's `objects-reference` lists. Migration never adopts one
+that existed before the config's Secret, and adopts one created after the upgrade, or listed in a
+Secret changed since v1.12 first started, only on your word. Each of those is a `conflict`.
+
+The pre-upgrade check lists, as `configs`, the configs bound to a template in another namespace. It
+cannot always read which of them an Application wrote (ResourceTrackers are usually compressed), so
+treat each one as not recorded until the dry run below says otherwise. For each:
+
+1. Check who wrote the config and what its `objects-reference` lists:
+
+   ```shell
+   kubectl -n <namespace> get secret <config> -o jsonpath='{.data.objects-reference}' | base64 -d
+   ```
+
+2. See what migration would record. The dry run names each binding it would leave out:
+
+   ```shell
+   vela config-template migrate <template> -n <template namespace> --dry-run
+   ```
+
+3. Once you have checked them, record them all the first time you migrate the template:
+
+   ```shell
+   vela config-template migrate <template> -n <template namespace> --grandfather-unverified
+   ```
+
+   With the `AutoMigrateLegacyConfigs` feature gate, set `configMigration.grandfatherUnverified: true`
+   (`--config-migration-grandfather-unverified`) for the startup sweep instead. Either way, it counts
+   only when the template is first migrated: the list of recorded bindings can lose entries
+   afterwards, but never gain them.
+
+If you would rather not vouch for a binding, leave it out: the config keeps working unmigrated, and
+you can grant its author `get` on the ConfigTemplate before they write it again.
+
+:::caution Migrate soon after the upgrade
+What a v1.11 config Secret says when v1.12 first starts is what migration takes as the config's
+own, and migration does not yet check who created the objects it lists
+([#7952](https://github.com/kubevela/kubevela/issues/7952)). Review the `objects-reference` of
+configs in namespaces other teams can write, then migrate soon after the upgrade.
+:::
 
 ## Trait conflicts
 
@@ -344,6 +463,100 @@ This change was also backported to v1.11.1, v1.10.10 and v1.9.15
 [#7479](https://github.com/kubevela/kubevela/pull/7479) and
 [#7480](https://github.com/kubevela/kubevela/pull/7480)). If you upgrade from one of those releases,
 nothing changes here.
+
+## Authentication {#authentication}
+
+This section applies when authentication is on: `authentication.enabled: true` in the chart, which
+turns on the `AuthenticateApplication` feature gate. vela-core then acts as the identity the
+Application mutating webhook records on each Application, in the annotations
+`app.oam.dev/username`, `app.oam.dev/group` and `app.oam.dev/service-account-name`. v1.12 makes that
+webhook a requirement and checks the recorded groups again when it reads them. With authentication
+off, only the last item here applies.
+
+The pre-upgrade check reports these as `authentication`.
+
+- **Authentication needs the admission webhook, failing closed.** The v1.12 chart refuses to render
+  `authentication.enabled: true` with `admissionWebhooks.enabled: false`, or with
+  `admissionWebhooks.failurePolicy: Ignore` while vela-core manages the webhook certificate (the
+  default), so `helm upgrade` stops before it changes anything. A vela-core started some other way
+  with the gate on and without `--use-webhook`, or with `--webhook-failure-policy=Ignore`, exits at
+  start-up and logs why, while the v1.11 pods keep serving. Worker shards do not serve the webhook
+  and are exempt. Before you upgrade, set in your values file:
+
+  ```yaml
+  admissionWebhooks:
+    enabled: true
+    failurePolicy: Fail
+  ```
+
+  Or turn authentication off.
+- **The Application webhook is always `Fail`.** With authentication on, the chart renders the
+  Application mutating webhook (`mutating.core.oam.dev.v1beta1.applications`) with
+  `failurePolicy: Fail` whatever `admissionWebhooks.failurePolicy` says, with cert-manager too, and
+  also when it is rendered without the cluster, so GitOps tools see no drift on that entry. While no
+  vela-core pod is ready, Applications cannot be created or changed, so run two or more replicas.
+  The other webhooks follow `admissionWebhooks.failurePolicy` as before.
+- **Recorded groups are held to the group pattern when they are read.** The webhook has always
+  recorded only the groups that match `authentication.groupPattern` (`--authentication-group-pattern`,
+  default `kubevela:*`). The controller now applies the pattern again when it reads
+  `app.oam.dev/group`, and trims the spaces around each group. An Application whose groups were
+  recorded under an older, wider pattern runs without the groups the current one leaves out, from
+  its first reconcile on v1.12. Its next change to the spec, a label or an annotation records its
+  groups again. The pattern still matches anywhere in a group, not the whole group: `kubevela:*` also
+  admits `oidc:kubevela:devs`. To keep those rights, widen `authentication.groupPattern`, or have a
+  member of an admitted group apply the Application again.
+- **Every shard needs the same group pattern.** With sharding, each worker shard applies its own
+  `--authentication-group-pattern` when it reads groups, so give every shard the master's value. A
+  pattern that does not compile stops vela-core at start-up.
+- **Which updates change an Application's identity.** An update that changes the spec, a label or
+  an annotation records the requester as the identity, as before. An update that changes only other
+  metadata (finalizers, owner references, managed fields) keeps the identity already recorded, so a
+  controller adding a finalizer no longer becomes the identity an Application runs as. Identity
+  annotations written by hand are still discarded. To take an Application over, change its spec, a
+  label or an annotation. The v1.11 and v1.10 release branches carry this too, for their next patch
+  releases.
+- **The live workload is read as the Application's user.** The live object traits read as
+  `context.output` (PostDispatch traits, and every trait under `MultiStageComponentApply`, which is on
+  by default), and the health and status reads around PostDispatch traits, are made as the
+  Application's user. They read only an object the Application's ResourceTracker records for that
+  component, and only if its read-only, take-over and shared-resource policies accept it. When the
+  user may not `get` the workload, the trait renders without `context.output` and the Application
+  says why. Grant the Application's user `get` on the kinds its components create. The pre-upgrade
+  check cannot test this, since it would have to ask the API server as each user; check one with
+  `kubectl auth can-i get deployments -n <namespace> --as <user> --as-group <group>`.
+- **New: identity signatures, off until you turn them on.** The webhook now also signs the identity
+  it records, in the annotation `app.oam.dev/identity-signature`, and vela-core publishes its public
+  keys in the ConfigMap `vela-core-identity-keys` in its namespace. vela-core creates that ConfigMap at
+  start-up, not Helm, so `helm uninstall` leaves it behind. The chart adds a ValidatingAdmissionPolicy
+  that lets only vela-core write it (`authentication.protectIdentityKeys`, Kubernetes 1.30 and
+  later), and gives the Application mutating webhook `reinvocationPolicy: IfNeeded`. Nothing is
+  refused while `authentication.verifyIdentity` (the `VerifyApplicationIdentity` feature gate) is
+  `false`, the default. With it on, an Application whose signature does not verify runs as
+  `authentication.defaultUser`, and an Application nobody has written since the upgrade has no
+  signature. Before you turn it on, write each Application again (any change to its spec, a label
+  or an annotation), and wait for `max(kubevela_application_identity_unverified)` across the
+  vela-core pods to read 0. The pre-upgrade check counts the Applications that need it. See
+  [Application identity signatures](/docs/next/platform-engineers/auth/advance/#application-identity-signatures).
+- **`vela auth gen-kubeconfig --serviceaccount` embeds only the ServiceAccount's own token**, with
+  authentication on or off. It uses a Secret in the ServiceAccount's `secrets` only if it is that
+  ServiceAccount's own `kubernetes.io/service-account-token` Secret, and stops with an error on
+  another ServiceAccount's token. Otherwise it requests a token from the TokenRequest API, which needs
+  `create` on `serviceaccounts/token` and `get` on the `kube-root-ca.crt` ConfigMap. An `Opaque`
+  Secret with a `token` key is no longer used. The v1.11 and v1.10 CLIs get this in their next
+  patch releases.
+
+### Policy output and identity annotations {#policy-identity-annotations}
+
+With authentication and `EnableApplicationScopedPolicies` on, an Application-scoped or global policy
+can no longer set or remove `app.oam.dev/username`, `app.oam.dev/group` or
+`app.oam.dev/service-account-name`. The controller drops those keys from the policy's output,
+applies the rest of it, and records a `PolicyOutputIgnored` Warning event on the Application that
+names them. The policy does not fail. With authentication off, nothing changes.
+
+An Application whose identity a policy changed before the upgrade keeps that identity until someone
+writes it: the webhook then records that user. The pre-upgrade check reports, as `policy-identity`,
+the policies whose template writes one of these keys. Remove the keys from each policy's output,
+then apply each Application it changed again, as the user it should run as.
 
 ## Built-in definitions
 
@@ -454,6 +667,125 @@ keeps working in v1.12.
   cached for 24 hours even if it is re-pushed, and an OCI chart with the default `version: latest`
   needs a real `latest` tag.
 
+### Helm repositories and releases {#helm-repositories}
+
+These also ship in the next v1.11 patch release, and the repository rules in the next v1.10 one.
+The pre-upgrade check reports the repositories they affect as `helm-repositories`.
+
+- **A repository's certificate is verified.** Validating a Helm repository (the `helm-repository`
+  config template, and `#HelmRepository` in CUE) now verifies its TLS certificate, trusting `caFile`
+  (a PEM bundle, plain or base64) when one is given. v1.11 skipped verification and ignored
+  `caFile`. A `helm-repository` Config for a repository with a self-signed or private-CA certificate
+  and no `caFile` goes to `Error` once it is migrated or written again: add the CA as `caFile`. In
+  CUE, `insecureSkipTLSVerify: true` opts out; the catalog's `helm-repository` template does not
+  offer it yet.
+- **Repository indexes are fetched through the outbound HTTP guard.** Validating a repository and
+  checking an addon for upgrades fetch `index.yaml` only over `http` or `https`, from hosts the
+  [workflow HTTP deny lists](#workflow) allow, never from loopback or metadata addresses, and refuse
+  an index over 64 MiB. They no longer use `HTTP_PROXY` or `HTTPS_PROXY`, so a repository reachable
+  only through a proxy fails validation.
+- **Credentials stay with the repository.** A redirect to another scheme, host or port no longer
+  carries the `Authorization` header, and an `https` repository whose index lists a chart at an
+  `http` URL fails the render.
+- **`options.timeout` is capped at 10 minutes** for each phase Helm waits in (hooks, readiness, an
+  atomic rollback). A longer value is lowered, and the controller logs it.
+- **A render acts for the Application being reconciled.** A custom definition whose `#Render` context
+  names another Application or namespace is refused (`refusing helm render: the template's context
+  names ...`). The built-in `helmchart` passes its own context, so only hand-written definitions can
+  hit this.
+- **With authentication on, credentials are read as the Application's user.** The Secret
+  `chart.auth.secretRef` names, and every `valuesFrom` Secret and ConfigMap, are read only if the Application's
+  user may `get` them; otherwise the render fails as Forbidden, at admission and at reconcile.
+- **Releases are held to the controller's admission flags.** v1.11 installed a release before
+  `--allow-cross-namespace-resource` and `--allow-resource-types` were checked, so neither applied to
+  what a chart creates. v1.12 checks the whole release, hooks and `crds/` included, before Helm
+  creates anything:
+  - With `--allow-cross-namespace-resource=false`, `release.namespace` must be the Application's
+    namespace, and a chart with cluster-scoped objects, objects in another namespace, or a `crds/`
+    directory (unless `options.includeCRDs: false`) fails. Helm never creates the namespace.
+  - With [`--allow-resource-types`](#allow-resource-types), every object in the release must pass the
+    list, and the release namespace is created only if `Namespace.v1` passes it.
+  - With either of those, or `--ref-objects-available-scope=namespace`, a chart's `lookup` reaches
+    only the Application's namespace while vela-core acts as itself (authentication off).
+
+  A release already installed is not checked again until its next install or upgrade (a change to
+  its values or chart), which then fails the workflow. Move cluster-scoped objects and CRDs out of
+  such charts, or install them another way, before you change those releases.
+
+## Resource admission {#resource-admission}
+
+These change how vela-core applies its admission flags and limits. They also ship in the next v1.11
+and v1.10 patch releases, apart from the global policy names, which v1.10 does not have.
+
+### Allowed resource types {#allow-resource-types}
+
+If you run vela-core with `--allow-resource-types`:
+
+- **A value v1.12 cannot read stops vela-core at start-up.** The value must start with `whitelist:`
+  or `blacklist:` (lower case), and each blacklist entry must be `Kind.version[.group]` with a valid
+  kind, version and group (`core` names the core group). v1.11 accepted anything else and restricted
+  nothing; v1.12 exits with, for example,
+  `invalid allow resource types "Blacklist:Secret.v1": must start with whitelist: or blacklist:` or
+  `entry "Deployment.v1.apps." must be Kind.version[.group]`. The v1.11 pods keep serving while the
+  new one fails.
+- **A blacklist entry refuses its kind in every version.** `HorizontalPodAutoscaler.v2.autoscaling`
+  now refuses `autoscaling/v1` HPAs too, in any letter case, at dispatch and in the delete step. It
+  covers only the group it names: `Event.v1` does not refuse `events.k8s.io` Events, so list each
+  group you mean. A whitelist still matches the exact `Kind.version[.group]`, and spaces around
+  entries are trimmed.
+- **Helm releases are checked against it too**; see [Helm repositories and
+  releases](#helm-repositories).
+
+The chart has no value for this flag. If you added it to the vela-core Deployment's args yourself,
+`helm upgrade` puts the chart's args back, so carry the flag through the upgrade (a post-renderer,
+or patch it in again afterwards).
+
+The pre-upgrade check reports a value v1.12 refuses, and objects of a blacklisted kind in another
+version, as `resource-types`.
+
+### Global policy names {#global-policy-names}
+
+With `EnableApplicationScopedPolicies` and `EnableGlobalPolicies` on, an Application that lists a
+policy in `spec.policies` with the same name as a global policy that applies to it fails to
+reconcile:
+
+```text
+policy '<name>' has the same name as a global policy that applies to this Application, so it cannot be explicitly referenced in Application spec
+```
+
+This catches, for example, a PolicyDefinition in the Application's namespace named like a global one
+in `vela-system`. v1.11 let the listed policy take the global's place: the global applied once and
+was then gone. An Application that skips global policies is not affected. Rename the
+PolicyDefinition, and the policy type in each Application that uses it. The pre-upgrade check
+reports these Applications as `global-policy-names`.
+
+### Workflow restart interval and size limits {#restart-workflow-interval}
+
+- **`app.oam.dev/restart-workflow` intervals are at least 10 seconds.** Setting or changing a
+  recurring interval below 10s on an existing Application is refused
+  (`a recurring restart interval must be at least 10s, got 1s`); a new Application with one is
+  admitted with a warning. An interval already stored below 10s runs every 10s, with one Warning
+  event. A value that does not parse is admitted with a warning and ignored. The pre-upgrade check
+  lists these as `restart-interval`.
+- **Admission evaluates large objects in a bounded child process.** Definition and ConfigTemplate
+  CUE, and Applications whose parameters pass 64 KiB, are evaluated in a child of vela-core limited
+  to 256 MiB and 5 seconds (`admissionWebhooks.evalIsolation.*`). One that goes over is refused with
+  a message saying so, rather than stalling vela-core. A 40-component Application of about 270 KB
+  took 2 to 3.5 seconds on a busy machine; if your largest Applications are refused, raise
+  `admissionWebhooks.evalIsolation.timeout` or `.memory`.
+- **Other limits.** A component with more than 1,000 traits, and override policy keys nested more
+  than 1,000 deep, are refused. Helm chart downloads are capped by `helmChart.maxBytes` (32 MiB), and
+  SourceDefinition values in memory by `sourceCache.maxBytes`.
+- **Compressed ResourceTrackers and ApplicationRevisions decode to at most 64 MiB**
+  (`compressedSpec.maxDecompressedBytes`). A larger one stops its Application with `Synced=False`
+  naming the value, and a tracker that would grow past it is not written. Raise the value; do not
+  delete the tracker, which leaves its resources untracked. The CLI reads them with its own limit,
+  `VELA_MAX_DECOMPRESSED_SPEC_BYTES`.
+- **A change to only the metadata of a definition or ConfigTemplate** no longer validates its stored
+  template again.
+- **Optional:** `admissionWebhooks.clientAuth.*` (mutual TLS) and `admissionWebhooks.networkPolicy.*`
+  keep callers of the webhook to the API server. Both are off by default.
+
 ## Workflow
 
 - **HTTP requests are bounded.** A workflow HTTP request with a timeout of `0`, a negative timeout,
@@ -555,6 +887,102 @@ keeps working in v1.12.
 - **Remote Terraform modules** (`schematic.terraform.type: remote`) are read from Git without being
   checked out. A module's `gitCredentialsSecretReference` must be in the definition's own
   namespace, and the Secret's `known_hosts` must be valid.
+- **An addon's dependencies come from the addon's own registry.** When `vela addon enable` or
+  `vela addon upgrade` installs a missing dependency, it takes the version from the registry the
+  addon came from if that registry has the dependency, even when another registry offers a higher
+  version. If that registry has the dependency but no version that matches, enable stops and names
+  the registry that has one, with the command to install it from there. A dependency that only
+  another registry has is installed from it, and the CLI says so; it asks
+  `Install <dependency> from registry <other>? (y/n)` when more than one registry has it, or when the
+  addon's own registry could not be asked. No answer is a no, so a script that pipes nothing into
+  `vela addon enable` stops there: pass `-y`, which `vela addon upgrade` now takes too. VelaUX stops
+  with an error where the CLI would ask.
+- **Regenerated DefKit definitions keep their constraints.** DefKit used to drop the constraints and
+  validators of helper types and map and list schemas, and some settings of raw-CUE definitions.
+  Generating a definition again with the v1.12 CLI keeps them, so once you apply it, Applications
+  with values outside those constraints are refused. Run `vela def test` and dry-run your
+  Applications against regenerated definitions before you apply them.
+
+### Addon registry credentials {#addon-registries}
+
+v1.12 reads an addon registry's credential only from that registry's own Secret,
+`addon-registry-<name>` in `vela-system`, where `<name>` is the registry's key in the
+`vela-addon-registry` ConfigMap. This also ships in the next v1.11 patch release.
+
+- **A reference to any other Secret is ignored.** A registry whose `tokenSecretRef` names another
+  Secret is read without a credential, and `vela` warns:
+
+  ```text
+  Warning: registry <name> refers to token Secret "<other>", which is not its own ("addon-registry-<name>"); the reference is ignored.
+  ```
+
+  Deleting the registry no longer deletes that other Secret. The CLI always wrote the registry's own
+  Secret, so only records edited by hand are affected.
+- **Helm repository passwords move into the Secret.** The next time a Helm registry is saved, its
+  password moves out of the ConfigMap into `addon-registry-<name>`. Until then it keeps working, with
+  a warning. Saving one now needs `create` on Secrets in `vela-system`, as git and OCI tokens already
+  did. Saving a registry without the credential it had deletes its own Secret.
+- **Upgrade the CLI and VelaUX with the controller.** A v1.11 CLI or VelaUX reads a Helm registry
+  that v1.12 saved with no password (and refuses an `http(s)` record with a `tokenSecretRef`), and
+  saving any registry with one drops the references of the Helm records. v1.12 then finds each
+  credential in the registry's own Secret again, and warns.
+
+The pre-upgrade check reports registries whose `tokenSecretRef` names another Secret as
+`addon-registries`. Copy the token into `addon-registry-<name>` in `vela-system` under the key
+`token` and point `tokenSecretRef` at it, or after the upgrade save the registry again with its
+credential. `vela addon registry update` replaces the whole record, so pass every flag you gave to
+`vela addon registry add`:
+
+```shell
+vela addon registry update my-repo --type git --endpoint=<URL> --path=<path> --gitToken=<git token>
+```
+
+### Definition version pins {#definition-version-pins}
+
+On a definition that sets `spec.version`, `type@v...` now always names a version:
+
+| `type` | Resolves to |
+| --- | --- |
+| `cm-comp@v1.2.3` | exactly 1.2.3 |
+| `cm-comp@v1.2` | the highest 1.2.z |
+| `cm-comp@v1` | the highest 1.y.z |
+| `webservice@v3`, on a definition without `spec.version` | revision 3, as before |
+
+A range resolves whether or not the Application auto-updates; `app.oam.dev/autoUpdate` only decides
+whether a running Application moves when a new matching release appears. In v1.11 a range needed
+`autoUpdate: "true"`, and a revision named by number won where one existed.
+
+**The one change to a working Application:** `type@v1` written for revision 1 of a definition that
+later set `spec.version`. v1.11 loaded revision 1; v1.12 loads the highest 1.y.z release, or refuses
+the pin when there is none.
+
+- An Application that auto-updates changes at the upgrade, and stops rendering if no release
+  matches.
+- Any other keeps running from its current ApplicationRevision, with a `DefinitionPinRefused` Warning
+  event, until its spec or `app.oam.dev/publishVersion` changes. That change is refused.
+
+The pre-upgrade check reports each such Application as `definition-revision-pins`, naming the release
+it will load: a warning, or an error for one that auto-updates and matches no release. Pin a release
+instead (`<name>@v<version>`), after releasing that revision's template as a version if no release
+has it. While you move Applications over, `controllerArgs.legacyDefinitionRevisionPins: true`
+(`--legacy-definition-revision-pins`, deprecated from the start) keeps the v1.11 reading.
+
+Also new in v1.12:
+
+- **`controllerArgs.defaultAutoUpdate`** (`--application-default-auto-update`, default `false`) is
+  the default for `app.oam.dev/autoUpdate`, for Applications that set neither it nor
+  `app.oam.dev/publishVersion`. Turning it on cuts a new revision, and redeploys, every such
+  Application whose definitions changed since its last revision.
+- **`app.oam.dev/autoUpdate: "false"`** no longer cuts a revision when a definition changes. v1.11
+  treated any value of the annotation as `"true"` there.
+- **Crate types take no `@` pin.** `s3/v1/bucket@v3` is refused at admission and render; the line
+  already pins the API. `controllerArgs.allowCrateRevisionPins` allows it.
+- **The type label of a range names the release that rendered**: `cm-comp@v1.2` is labelled
+  `cm-comp-v1.2.3`.
+- vela-core publishes these three settings in the ConfigMap `kubevela-controller-settings` in
+  `vela-system`, and `vela dry-run` takes its defaults from there.
+
+See [Definition Version Control](/docs/next/end-user/definition-version-control/).
 
 ## Sources and expressions
 
@@ -633,9 +1061,10 @@ Sources and `$( )` expressions are alpha, behind the `EnableCelExpressions` feat
   the deletion finish, then create the Application again. vela-core also no longer reconciles an
   Application that is being deleted without its finalizer, and ignores the
   `app.oam.dev/restart-workflow` annotation on an Application that is being deleted.
-- Admission work can continue after the API server's webhook timeout, so very large or abusive
-  Application writes can saturate the webhook for minutes. Size the webhook's CPU for your largest
-  Applications.
+- Admission renders large Applications, and every definition and ConfigTemplate template, in a
+  child process bounded in memory and time; see
+  [Workflow restart interval and size limits](#restart-workflow-interval). Size the webhook's CPU for
+  your largest Applications.
 - **cert-manager webhook mode fails closed.** With `admissionWebhooks.certManager.enabled`, the
   webhooks are now rendered with `admissionWebhooks.failurePolicy` (`Fail` by default) instead of
   `Ignore`. Writes to Applications and definitions are refused until cert-manager has injected the
