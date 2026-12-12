@@ -118,6 +118,8 @@ $ vela auth grant-privileges --group org:dev-team
 
 The `grant-privileges` command will first check the existence of the target namespace. The namespace will be created if not exists and `--create-namespace` flag is used. Then it will create a ClusterRole that allows user to do Read/Write actions to any resources in that namespace. The target identity will be bound to that ClusterRole through a RoleBinding or ClusterRoleBinding, depending on which scope would like to be granted. Finally, the whole process will be repeated in all the specified clusters.
 
+Privileges granted with `--for-cluster` apply to the requests cluster-gateway sends to a managed cluster as the caller: those of users in the group `kubevela:client` (the kubeconfigs `vela auth gen-kubeconfig` generates for a user, and VelaUX CloudShell), and all requests when authentication is on. With `multicluster.clusterGateway.clientGroupIdentityPenetration=false` and authentication off, `kubevela:client` users reach managed clusters with each cluster's stored credential instead, and these grants do not limit them. Join each managed cluster with a credential that may impersonate `users`, `groups` and `userextras/*`, as the admin kubeconfig usually given to `vela cluster join` can. Upgrading from v1.11: see [User kubeconfigs on managed clusters](../../upgrade-guides/v1.12/index.md#cluster-gateway-client-identity).
+
 Sometimes, you might want to grant readonly access to user. In this case, you need to use the `--readonly` flag.
 
 ```bash
@@ -225,7 +227,7 @@ So a user who may create Applications can't use them to reach objects their own 
 
 ### Identity Penetration
 
-The multi-cluster application impersonation in KubeVela relies on the ClientIdentityPeneration in ClusterGateway. With this feature, ClusterGateway will always extract the identity from the incoming request and put it in the impersonation header on the request that is redirected to the managed cluster.
+The multi-cluster application impersonation in KubeVela relies on the ClientIdentityPeneration in ClusterGateway. With this feature, ClusterGateway will always extract the identity from the incoming request and put it in the impersonation header on the request that is redirected to the managed cluster. With authentication off, cluster-gateway does the same for callers in the group `kubevela:client` only, while `multicluster.clusterGateway.clientGroupIdentityPenetration` is on (the default).
 
 This can not only help KubeVela application to reuse the same identity across clusters, but also prevents any unauthorizationed access to managed clusters through ClusterGateway and secures the managed cluster access on the control plane.
 

@@ -130,7 +130,10 @@ helm upgrade -n vela-system --install kubevela kubevela/vela-core --version 1.12
 Don't add `--reuse-values`. With the values of v1.11.0 or v1.11.1 the chart fails to render.
 With the values of v1.11.2 it renders but keeps the v1.11.2 image values, so the controller is
 not upgraded. Pass your own values file, or use `--reset-then-reuse-values` (Helm 3.14 and
-later), and make sure your values don't pin `image.tag`.
+later), and make sure your values don't pin `image.tag`. A values file that pins
+`multicluster.clusterGateway.image.tag` older than v1.10.0 fails to render while
+`multicluster.clusterGateway.clientGroupIdentityPenetration` is on (the default); see
+[User kubeconfigs on managed clusters](#cluster-gateway-client-identity).
 :::
 
 Helm v4 can upgrade with server-side apply. When it does, and someone edited an object the chart
@@ -566,6 +569,34 @@ the policies whose template writes one of these keys. Remove the keys from each 
 then apply each Application it changed again, as the user it should run as. See
 [Application-scoped policies](/docs/next/platform-engineers/policy/application-scoped-policy/).
 
+## User kubeconfigs on managed clusters {#cluster-gateway-client-identity}
+
+This applies with `multicluster.enabled` and authentication off. A user whose kubeconfig
+`vela auth gen-kubeconfig` generated (group `kubevela:client`), a VelaUX CloudShell user, and a VelaUX
+project user when VelaUX impersonation is on now reach managed clusters through cluster-gateway as
+themselves, so each managed cluster's RBAC applies to them. v1.11 sent their requests with the
+cluster's own stored credential. With authentication on, nothing changes: requests already went as
+the caller.
+
+- Grant these users what they need on each managed cluster with
+  `vela auth grant-privileges --user <name> --for-cluster <cluster>`. Without a grant, their
+  requests there get a 403.
+- VelaUX grants a project's group on each target's namespace, so a project user's requests outside
+  a target namespace on a managed cluster now get a 403.
+- Each managed cluster must be joined with a credential that may impersonate (`impersonate` on
+  `users`, `groups` and `userextras/*`). The admin kubeconfig usually given to `vela cluster join`
+  can.
+- The chart ships cluster-gateway v1.10.0, and while
+  `multicluster.clusterGateway.clientGroupIdentityPenetration` is on (the default; an absent value
+  counts as on) it refuses a `multicluster.clusterGateway.image.tag` older than v1.10.0, or a
+  v1.10.0 prerelease, which would ignore it. Move the pin or drop it. The pre-upgrade check reports
+  such a pin as a `helm-values` error.
+- To keep the v1.11 behaviour, set `multicluster.clusterGateway.clientGroupIdentityPenetration=false`.
+  Changing the value restarts cluster-gateway, which reads its proxy configuration only at start-up.
+
+vela-core's own requests are unchanged. See
+[Granting Privileges](/docs/next/platform-engineers/auth/advance/#granting-privileges).
+
 ## Built-in definitions
 
 Helm no longer owns the built-in definitions directly. Hook Jobs now manage them:
@@ -579,7 +610,7 @@ Helm no longer owns the built-in definitions directly. Hook Jobs now manage them
 For an air-gapped cluster, mirror these images, along with vela-core and vela-cli:
 
 - `alpine/k8s:1.34.13`, the Job image (`builtinDefinitions.job.image.*`);
-- `oamdev/cluster-gateway:v1.10.0-alpha.1` (`multicluster.clusterGateway.image.*`);
+- `oamdev/cluster-gateway:v1.10.0` (`multicluster.clusterGateway.image.*`);
 - `ghcr.io/osscontainertools/kaniko:v1.29.1`, the default of the `build-push-image` step.
 
 `oamdev/kube-webhook-certgen` is no longer pulled. These tags are the `release-1.12` values and
@@ -950,7 +981,9 @@ See [Applications outside vela-system](/docs/next/platform-engineers/auth/tenant
 - Only vela-core and the chart's `revisionWriters` may create ApplicationRevisions or change their
   spec, owner references or `app.oam.dev/*` labels (`legacy.revisionWrites`). For a revision an
   Application controls (its controller owner reference), this holds whatever `legacy.revisionWrites`
-  says; the flag keeps the v1.11 behaviour only for other revisions. Add a backup tool that
+  says; the flag keeps the v1.11 behaviour only for other revisions. An update is held to this when the
+  revision has an Application as its controller before or after it, so removing the owner in the same
+  update does not lift it. Add a backup tool that
   restores revisions to `revisionWriters`. Upgrade the `vela` CLI with the server: a v1.11
   `vela up --revision` prints the webhook's refusal, though its rollback still applies.
 

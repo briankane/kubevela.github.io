@@ -209,7 +209,7 @@ $internal: {
 }
 ```
 
-Admission derives the key again and rejects a definition whose block does not match, so it cannot be edited by hand. The scope of sharing follows from what the template reads:
+Admission derives the key again and rejects a definition whose block does not match, so it cannot be edited by hand. `$internal` may hold only `key` and `keyInputs`. The scope of sharing follows from what the template reads:
 
 | The template reads | Cache entries | Shared by |
 |---|---|---|
@@ -226,6 +226,16 @@ The effective identity of an entry is the readable key plus a hash of the templa
 With the `AuthenticateApplication` gate on, the identity also includes the user the Application runs as, so a value one user may read is not served to another Application in the same namespace.
 
 This design removes a class of bug where a key left out a discriminating input and a second Application received the first one's data.
+
+### Reading context so the key can see it {#reading-context}
+
+The key can only include what the scan can attribute, so `vela def apply` and admission refuse a template that reads `context` any other way:
+
+- Read each field as `context.<field>`, and `appLabels` or `appAnnotations` at a literal key (`context.appLabels["team"]`). Binding the whole `context` to another name, indexing it directly, wrapping it in parentheses, iterating over it or interpolating it is refused, with an error that says to read the field you need. A field of your own named `context` inside a struct is fine.
+- No top-level field may have a computed name, or be named `context` through an alias, since a top-level field of that name unifies with the context. The same holds for the fields a top-level embedding adds.
+- A top-level embedding must be a struct literal, a comprehension, or a name the template declares (a definition, hidden field or `let`), so the scan can see every field it adds. Any other embedding is refused.
+
+When it runs, the template sees only the `context` fields its `keyInputs` name (for an indexed input, only that key) and `context.name`, so it cannot depend on a value that does not separate cache entries.
 
 ## Restrict where a definition is usable
 
