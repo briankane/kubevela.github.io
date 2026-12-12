@@ -12,7 +12,7 @@ A crate names a crate registry or an addon registry, which are one list of names
 
 In a Helm chart repository, a crate or a definition module is a chart in the repository's index at its version.
 
-In a git registry, a crate or a definition module is the directory &lt;path&gt;/&lt;name&gt; at a tag. With the default tag format, {name}-{version}, one repository holds many packages, each tagged on its own (s3-1.2.0). With v{version}, every package in the repository is released together (v1.2.0), and a one-crate repository may keep its crate at &lt;path&gt; itself, the root when --path is unset: &lt;path&gt;/&lt;name&gt; is read when it exists, and &lt;path&gt; only when it does not. The fetch is shallow, at most 50 MiB, over https with the token if one is given, and reads no submodules or Git LFS content.
+In a git registry, a crate or a definition module is the directory &lt;path&gt;/&lt;name&gt; at a tag. With the default tag format, \{name\}-\{version\}, one repository holds many packages, each tagged on its own (s3-1.2.0). With v\{version\}, every package in the repository is released together (v1.2.0), and a one-crate repository may keep its crate at &lt;path&gt; itself, the root when --path is unset: &lt;path&gt;/&lt;name&gt; is read when it exists, and &lt;path&gt; only when it does not. The fetch is shallow, at most 50 MiB, over https with the token if one is given, and reads no submodules or Git LFS content.
 
 ```
 vela crate registry add NAME [URL | --git URL] [flags]

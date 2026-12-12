@@ -16,7 +16,7 @@ The artifact holds definitions/ and module.yaml. A crate line installs it with
 
   // v2/_version.cue
   apiVersion: "v2"
-  source: {name: "kit-defs", version: "2.3.0", registry: "catalog"}
+  source: \{name: "kit-defs", version: "2.3.0", registry: "catalog"\}
 
 The registry is a configured crate or addon registry, so lines fetch it with
 the same tokens their crate is fetched with. A published version is immutable.
