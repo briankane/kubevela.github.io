@@ -31,6 +31,18 @@ vela def apply-module github.com/myorg/definitions --version v1.0.0
 
 Without a version, `apply-module` takes the latest one. Pin a version for anything you run more than once, so the same command always applies the same definitions. `vela def list-module`, `validate-module` and `gen-module` take a remote module the same way.
 
+:::caution Remote modules run their Go code on your machine
+`apply-module`, `validate-module` and `gen-module` build and run the Go code of the module, so for a module that is not a local path they ask first: `Run code from remote module <path> on this machine? (y/N)`. Without a terminal to answer they stop. To run them in CI, pass `--trust-module`, or list the modules you trust in `VELA_TRUSTED_MODULES`, comma-separated, with the pattern syntax of `GOPRIVATE`:
+
+```shell
+VELA_TRUSTED_MODULES='github.com/myorg/*' vela def apply-module github.com/myorg/definitions@v1.0.0
+```
+
+A local directory named like a module path, such as `github.com/myorg/definitions`, counts as remote: write it as `./github.com/myorg/definitions`. `vela def list-module` only parses the module's Go files, so it runs nothing and does not ask.
+
+Module code always runs without `KUBECONFIG`, the in-cluster service variables, and cloud, version-control and registry credentials in its environment, so a module cannot read the cluster or a cloud API while it generates definitions. Upgrading CI from v1.11: see [Upgrade every client](../../upgrade-guides/v1.12/index.md#4-upgrade-every-client).
+:::
+
 :::caution
 `apply-module` runs a module's script hooks on the machine that runs it, as that user, with their kubeconfig. Review the `hooks/` of a module you didn't write before applying it, or pass `--skip-hooks`. See [Module Hooks](./module-hooks.md).
 :::

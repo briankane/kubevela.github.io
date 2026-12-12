@@ -69,6 +69,8 @@ CUE definitions can be tested too, with [`vela def test`](../../cli/vela_def_tes
 vela def apply-module github.com/myorg/platform-defs@v1.2.0
 ```
 
+The CLI asks before it runs a remote module's code, and runs it without cluster or cloud credentials; see [Share a module](./share-a-module.md).
+
 ## What it costs
 
 - **A Go toolchain and a Go module per definition set.** defkit comes from the KubeVela module, which needs Go 1.27.1 or newer.

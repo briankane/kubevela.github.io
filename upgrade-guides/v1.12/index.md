@@ -179,6 +179,7 @@ The v1.12 CLI asks before it runs the Go code of a DefKit module it downloaded:
 terminal to answer. In CI, pass `--trust-module`, or list the modules you trust in
 `VELA_TRUSTED_MODULES` (comma-separated, in `GOPRIVATE` pattern syntax). Local paths are not asked
 about, but a local directory named like a module path (`github.com/org/defs`) needs a `./` prefix.
+See [Share a module](/docs/next/platform-engineers/defkit/share-a-module/).
 
 ### 5. Do not edit built-in definitions in place
 
@@ -336,7 +337,8 @@ the next time it is used, not at the upgrade.
 The pre-upgrade check reports, as `configs`, the templates whose outputs v1.12 refuses, the configs
 made from them and the `create-config` steps that use them. To fix one, have the template output a
 namespaced kind. For RBAC or KubeVela kinds, apply the template in `vela-system` as a system
-template.
+template. The rules are in
+[What outputs may be](/docs/next/reference/config-template/#what-outputs-may-be).
 
 :::caution Known issue: the `grafana` config template
 The catalog's `grafana` config template (o11y-definitions addon) outputs prism's cluster-scoped
@@ -394,7 +396,8 @@ treat each one as not recorded until the dry run below says otherwise. For each:
    afterwards, but never gain them.
 
 If you would rather not vouch for a binding, leave it out: the config keeps working unmigrated, and
-you can grant its author `get` on the ConfigTemplate before they write it again.
+you can grant its author `get` on the ConfigTemplate before they write it again. The migration page
+covers this in [Configs in other namespaces](config-migration.md#configs-in-other-namespaces).
 
 :::caution Migrate soon after the upgrade
 What a v1.11 config Secret says when v1.12 first starts is what migration takes as the config's
@@ -473,7 +476,8 @@ Application mutating webhook records on each Application, in the annotations
 webhook a requirement and checks the recorded groups again when it reads them. With authentication
 off, only the last item here applies.
 
-The pre-upgrade check reports these as `authentication`.
+The pre-upgrade check reports these as `authentication`. How authentication works now is described
+in [Bind Identity to Application](/docs/next/platform-engineers/auth/advance/#bind-identity-to-application).
 
 - **Authentication needs the admission webhook, failing closed.** The v1.12 chart refuses to render
   `authentication.enabled: true` with `admissionWebhooks.enabled: false`, or with
@@ -556,7 +560,8 @@ names them. The policy does not fail. With authentication off, nothing changes.
 An Application whose identity a policy changed before the upgrade keeps that identity until someone
 writes it: the webhook then records that user. The pre-upgrade check reports, as `policy-identity`,
 the policies whose template writes one of these keys. Remove the keys from each policy's output,
-then apply each Application it changed again, as the user it should run as.
+then apply each Application it changed again, as the user it should run as. See
+[Application-scoped policies](/docs/next/platform-engineers/policy/application-scoped-policy/).
 
 ## Built-in definitions
 
@@ -670,7 +675,9 @@ keeps working in v1.12.
 ### Helm repositories and releases {#helm-repositories}
 
 These also ship in the next v1.11 patch release, and the repository rules in the next v1.10 one.
-The pre-upgrade check reports the repositories they affect as `helm-repositories`.
+The pre-upgrade check reports the repositories they affect as `helm-repositories`. See also
+[Connect Helm Repository](/docs/next/how-to/dashboard/config/helm-repo/) and the admission flags in
+[Controller Flags and Feature Gates](/docs/next/platform-engineers/system-operation/bootstrap-parameters/).
 
 - **A repository's certificate is verified.** Validating a Helm repository (the `helm-repository`
   config template, and `#HelmRepository` in CUE) now verifies its TLS certificate, trusting `caFile`
@@ -741,7 +748,8 @@ The chart has no value for this flag. If you added it to the vela-core Deploymen
 or patch it in again afterwards).
 
 The pre-upgrade check reports a value v1.12 refuses, and objects of a blacklisted kind in another
-version, as `resource-types`.
+version, as `resource-types`. The flag is described in
+[Controller Flags and Feature Gates](/docs/next/platform-engineers/system-operation/bootstrap-parameters/).
 
 ### Global policy names {#global-policy-names}
 
@@ -757,7 +765,8 @@ This catches, for example, a PolicyDefinition in the Application's namespace nam
 in `vela-system`. v1.11 let the listed policy take the global's place: the global applied once and
 was then gone. An Application that skips global policies is not affected. Rename the
 PolicyDefinition, and the policy type in each Application that uses it. The pre-upgrade check
-reports these Applications as `global-policy-names`.
+reports these Applications as `global-policy-names`. See
+[Application-scoped policies](/docs/next/platform-engineers/policy/application-scoped-policy/).
 
 ### Workflow restart interval and size limits {#restart-workflow-interval}
 
@@ -766,13 +775,15 @@ reports these Applications as `global-policy-names`.
   (`a recurring restart interval must be at least 10s, got 1s`); a new Application with one is
   admitted with a warning. An interval already stored below 10s runs every 10s, with one Warning
   event. A value that does not parse is admitted with a warning and ignored. The pre-upgrade check
-  lists these as `restart-interval`.
+  lists these as `restart-interval`. See
+  [Scheduled Restarts](/docs/next/end-user/workflow/operations/#scheduled-restarts).
 - **Admission evaluates large objects in a bounded child process.** Definition and ConfigTemplate
   CUE, and Applications whose parameters pass 64 KiB, are evaluated in a child of vela-core limited
   to 256 MiB and 5 seconds (`admissionWebhooks.evalIsolation.*`). One that goes over is refused with
   a message saying so, rather than stalling vela-core. A 40-component Application of about 270 KB
   took 2 to 3.5 seconds on a busy machine; if your largest Applications are refused, raise
-  `admissionWebhooks.evalIsolation.timeout` or `.memory`.
+  `admissionWebhooks.evalIsolation.timeout` or `.memory`; see
+  [Admission webhook timeout](/docs/next/platform-engineers/advanced-install/#admission-webhook-timeout).
 - **Other limits.** A component with more than 1,000 traits, and override policy keys nested more
   than 1,000 deep, are refused. Helm chart downloads are capped by `helmChart.maxBytes` (32 MiB), and
   SourceDefinition values in memory by `sourceCache.maxBytes`.
@@ -896,7 +907,8 @@ reports these Applications as `global-policy-names`.
   `Install <dependency> from registry <other>? (y/n)` when more than one registry has it, or when the
   addon's own registry could not be asked. No answer is a no, so a script that pipes nothing into
   `vela addon enable` stops there: pass `-y`, which `vela addon upgrade` now takes too. VelaUX stops
-  with an error where the CLI would ask.
+  with an error where the CLI would ask. See
+  [Where a dependency comes from](/docs/next/platform-engineers/addon/reference/#where-a-dependency-comes-from).
 - **Regenerated DefKit definitions keep their constraints.** DefKit used to drop the constraints and
   validators of helper types and map and list schemas, and some settings of raw-CUE definitions.
   Generating a definition again with the v1.12 CLI keeps them, so once you apply it, Applications
@@ -936,6 +948,8 @@ credential. `vela addon registry update` replaces the whole record, so pass ever
 ```shell
 vela addon registry update my-repo --type git --endpoint=<URL> --path=<path> --gitToken=<git token>
 ```
+
+See [Where the credentials are kept](/docs/next/platform-engineers/addon/addon-registry/#where-the-credentials-are-kept).
 
 ### Definition version pins {#definition-version-pins}
 
