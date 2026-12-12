@@ -39,7 +39,7 @@ vela show webservice --revision 1
 
 ## Choosing a revision in an Application
 
-The `type` of a component, trait, policy or workflow step picks the revision. On a definition that sets `spec.version`, `@v...` always names a version; on one that does not, `@vN` names revision N:
+The `type` of a component, trait, policy or workflow step picks the revision. On a definition that sets `spec.version`, `@v...` names a version (unless `--legacy-definition-revision-pins` is set, see [Controller settings](#controller-settings)); on one that does not, `@vN` names revision N:
 
 | `type` | What the Application uses |
 | --- | --- |
@@ -56,7 +56,7 @@ A range resolves to the highest version it covers when the Application is render
 | `"true"`, or unset while `--application-default-auto-update` is on | The Application moves to it on its next resync (every 5 minutes by default) or its next change, and gets a new ApplicationRevision. |
 | `"false"`, or unset while `--application-default-auto-update` is off | The Application stays on the version its current ApplicationRevision rendered, until its spec or `app.oam.dev/publishVersion` changes. |
 
-A pin to a version no release matches, such as `configmap-component@v3` with no `3.x.x`, is refused. Revisions named by number never match a version: `configmap-component@v2` is refused when there is no `2.x.x` release, even if a revision `configmap-component-v2` exists from before the definition set `spec.version`. An Application already running on such a pin keeps running from its current ApplicationRevision, with a `DefinitionPinRefused` Warning event, and its next spec change is refused; one that auto-updates stops rendering. Pin a release instead.
+A pin to a version no release matches, such as `configmap-component@v3` with no `3.x.x`, is refused. Without `--legacy-definition-revision-pins`, revisions named by number never match a version: `configmap-component@v2` is refused when there is no `2.x.x` release, even if a revision `configmap-component-v2` exists from before the definition set `spec.version`. An Application already running on such a pin keeps running from its current ApplicationRevision, with a `DefinitionPinRefused` Warning event, and its next spec change is refused; one that auto-updates stops rendering. Pin a release instead.
 
 A pinned type only ever loads a revision of the definition named before the `@`, read from the namespace that definition is found in: the Application's namespace if it has a definition of that name, otherwise `vela-system`. A revision of another definition is refused even when its name matches: `my-comp@vault-v1` names `my-comp-vault-v1`, which belongs to `my-comp-vault`, so the Application is refused.
 
@@ -70,7 +70,7 @@ The webhook refuses an Application that sets both `app.oam.dev/autoUpdate: "true
 | `--allow-crate-revision-pins` | `controllerArgs.allowCrateRevisionPins` | `false` | Whether a [crate](../platform-engineers/crate/intro.md) type may take a pin. When false, `s3/v1/bucket@v3` is refused at admission and render: the line (`v1`) already pins the API, and the Application that installs the crate sets its version. |
 | `--legacy-definition-revision-pins` | `controllerArgs.legacyDefinitionRevisionPins` | `false` | Deprecated, a migration aid: read `@vN` on a definition that sets `spec.version` as revision N where one exists, and a range only for an auto-updating Application, as KubeVela v1.11 did. |
 
-vela-core publishes these settings in the ConfigMap `kubevela-controller-settings` in `vela-system`. `vela dry-run` takes its `--legacy-definition-revision-pins` and `--allow-crate-revision-pins` defaults from there, so it resolves types as the controller does.
+vela-core publishes these settings in the ConfigMap `kubevela-controller-settings` in `vela-system`. `vela dry-run` takes its `--legacy-definition-revision-pins`, `--allow-crate-revision-pins` and `--application-default-auto-update` defaults from there, so it resolves types as the controller does.
 
 The label vela-core puts on what a range rendered names the version it resolved to: `configmap-component@v1.2` is labelled `configmap-component-v1.2.7`.
 

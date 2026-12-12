@@ -98,7 +98,7 @@ You can also view the details from documentation website, the following command 
 vela show webservice --web
 ```
 
-The server listens on `127.0.0.1:18081`, so only this machine can open it. To serve it to other machines, pass `--address 0.0.0.0`.
+The server listens on `127.0.0.1:18081`, so only this machine can open it. To serve it to other machines, pass `--address 0.0.0.0`; the server has no access control, so limit who can reach the port, or keep the default and use an SSH tunnel (`ssh -L 18081:127.0.0.1:18081 <host>`).
 
 * Discover in UI console ([`velaux`](/velaux/getting-started/install))
 

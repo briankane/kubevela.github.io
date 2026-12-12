@@ -187,7 +187,7 @@ isHealth: (len([ for c in _availableCond if c.status != _|_ if c.status == "True
 | `.Exists(path)` / `.NotExists(path)` | Checks whether a path exists. Returns a `StatusCondition` for use in `Switch` cases. |
 | `.Literal(value string)` | Creates a static string expression. |
 | `.Concat(parts ...any)` | Concatenates strings, `*StatusFieldExpr`, `*StatusConditionFieldExpr`, and other expressions into one status message string. Literal text is written into the CUE string as it is, so keep quotes, backslashes, newlines and `\(` out of it ([#7897](https://github.com/kubevela/kubevela/issues/7897)). |
-| `.Format(template, args ...StatusExpression)` | Printf-style formatting using `%v` placeholders. Each `arg` is a `StatusExpression`; its CUE interpolation replaces the corresponding `%v`. As with `.Concat`, the template's text is not escaped: a quote, backslash or newline in it breaks the generated CUE. |
+| `.Format(template, args ...StatusExpression)` | Printf-style formatting using `%v` placeholders. Each `arg` is a `StatusExpression`; its CUE interpolation replaces the corresponding `%v`. As with `.Concat`, the template's text is not escaped: CUE reads a quote, backslash, newline or `\(` in it, which can break the generated CUE or change the message. |
 | `.Case(condition, message)` | Creates a case for `Switch`. `condition` is a `StatusCondition` (from `.Field().Eq()`, `.Condition().Is()`, `.Exists()`, etc.). `message` is a string literal or `StatusExpression`. |
 | `.Default(message)` | Creates the fallback message for a `Switch`. |
 | `.Switch(casesAndDefault ...any)` | Evaluates cases in order. Generates a CUE default value followed by one `if cond { message: ... }` block per case. Later cases win on overlap. |

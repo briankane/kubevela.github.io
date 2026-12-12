@@ -40,7 +40,7 @@ VELA_TRUSTED_MODULES='github.com/myorg/*' vela def apply-module github.com/myorg
 
 A local directory named like a module path, such as `github.com/myorg/definitions`, counts as remote: write it as `./github.com/myorg/definitions`. `vela def list-module` only parses the module's Go files, so it runs nothing and does not ask.
 
-Module code always runs without `KUBECONFIG`, the in-cluster service variables, and cloud, version-control and registry credentials in its environment, so a module cannot read the cluster or a cloud API while it generates definitions. Upgrading CI from v1.11: see [Upgrade every client](../../upgrade-guides/v1.12/index.md#4-upgrade-every-client).
+Module code always runs with `KUBECONFIG` pointed at nothing and without the in-cluster service variables or the cloud, version-control and registry credential variables, so it does not reach the cluster through your kubeconfig. It still runs as you, with your files, `HOME`, git settings and SSH agent, so it is not a sandbox: review a module before you trust it. Upgrading CI from v1.11: see [Upgrade every client](../../upgrade-guides/v1.12/index.md#4-upgrade-every-client).
 :::
 
 :::caution
@@ -52,7 +52,7 @@ Module code always runs without `KUBECONFIG`, the in-cluster service variables, 
 | Flag | What it does |
 |---|---|
 | `--version`, `-v` | The version of a remote module to apply. |
-| `--types`, `-t` | Apply only these definition types, comma-separated: `component`, `trait`, `policy`, `workflow-step`. |
+| `--types`, `-t` | Apply only these definition types, comma-separated: `component`, `trait`, `policy`, `workflow-step`, `source`. |
 | `--prefix`, `-p` | Put a prefix on every definition name, for example `--prefix myorg-`, so a module can sit beside definitions with the same names. |
 | `--namespace`, `-n` | The namespace to apply the definitions to. Defaults to `vela-system`. |
 | `--conflict`, `-c` | What to do when a definition of the same name already exists: `fail` (the default), `skip`, `overwrite`, or `rename`, which applies it as `<name>-1` (or the next free number). |
