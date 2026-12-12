@@ -11,7 +11,7 @@ With a Package you can:
 
 Every definition type can import a Package: components, traits, policies, workflow steps and sources, except Application-scoped policies installed outside `vela-system`.
 
-The controller loads Packages only from `vela-system` (unless `--legacy-namespaced-packages` keeps the v1.11 behaviour), since each provider runs inside the controller for every tenant. It never loads a Package whose `spec.path` is under `vela/`, whose name is a built-in provider's, or whose name or path another Package already has. Upgrading from v1.11: see [CueX Packages](../../upgrade-guides/v1.12/index.md#packages).
+The controller loads Packages only from the system definition namespace, `vela-system` unless `--system-definition-namespace` says otherwise (and unless `--legacy-namespaced-packages` keeps the v1.11 behaviour), since each provider runs inside the controller for every tenant. It never loads a Package whose `spec.path` is under `vela/`, whose name is a built-in provider's, or whose name or path another Package already has. Upgrading from v1.11: see [CueX Packages](../../upgrade-guides/v1.12/index.md#packages).
 
 ## Structure of a Package
 A `Package` in CueX is a Kubernetes CustomResource (CRD) that defines an external function provider and the functions it exposes. The key attributes of `Packages` are:

@@ -74,11 +74,15 @@ template: {
 }
 ```
 
-The ConfigMap is in `kube-system`, so this source reads it only for Applications whose namespace `kube-system` grants a read (see [Tenant Isolation](../auth/tenant-isolation.md#grants)). Narrow the grant to ConfigMaps with `definition.oam.dev/readable-except`, or keep such facts in a namespace of their own:
+The ConfigMap is in `kube-system`, so on the hub this source reads it only for Applications whose namespace `kube-system` grants a read (see [Tenant Isolation](../auth/tenant-isolation.md#grants)):
 
 ```shell
 kubectl annotate namespace kube-system definition.oam.dev/readable-from=team-a
 ```
+
+That grant covers every namespaced type in `kube-system` except Secrets. `definition.oam.dev/readable-except` lists the types it leaves out, so a ConfigMap-only grant has to list every other type; keeping such facts in a namespace of their own is simpler.
+
+On a managed cluster (`context.cluster` other than `local`), grants do not apply: the read is allowed only in a namespace the Application's topology places it into there, and `kube-system` counts only for an Application in `kube-system` on the hub. To read a fact per managed cluster, keep it in the namespace the Application is placed into; to read it from the hub, leave `cluster` out of `$params`.
 
 Apply it with `vela def apply`, not `kubectl apply`, because the file uses the `vela def` CUE format:
 
