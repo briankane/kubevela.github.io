@@ -58,6 +58,8 @@ not resolved.
 | error | With [authentication](#authentication) on: admission webhooks off, a webhook `failurePolicy` of `Ignore`, or a group pattern that does not compile |
 | error | An [`--allow-resource-types`](#allow-resource-types) value v1.12 refuses at start-up, and Applications that list a policy [named like a global policy](#global-policy-names) |
 | error | Applications that auto-update and [pin a revision](#definition-version-pins) no release matches |
+| error | Definitions whose templates [write, call the network](#definition-providers) or read the cluster; [Packages](#packages) v1.12 will not load; Applications that write into [`vela-system`](#system-namespace) or [cluster-scoped objects](#cluster-scoped-writes) their Namespace does not allow; `vela-addon` sources reading another namespace without a [grant](#definition-confinement); Applications [pinned](#pinned-revisions) to a revision the controller did not make |
+| warn | Definitions outside `vela-system`, and reads outside the Application's namespace, that need a [grant](#definition-confinement) |
 | warn | With authentication on: Applications whose recorded groups the group pattern no longer admits, and policies that write [identity annotations](#policy-identity-annotations) |
 | warn | v1.11 [configs and templates](#config-templates-and-configs) that need RBAC, a new home or a Nacos mark, templates whose [outputs](#config-outputs) v1.12 refuses, and configs bound to another namespace's template that migration [will not record](#config-migration-evidence) |
 | warn | [Addon registries](#addon-registries) that name a credential Secret other than their own, and [Helm repositories](#helm-repositories) the controller may not reach or whose certificate it may not trust |
@@ -715,6 +717,11 @@ The pre-upgrade check reports the repositories they affect as `helm-repositories
   - With either of those, or `--ref-objects-available-scope=namespace`, a chart's `lookup` reaches
     only the Application's namespace while vela-core acts as itself (authentication off).
 
+  A release from a definition outside `vela-system` is also held to the
+  [tenant write rule](#definition-confinement), and a release from any Application outside
+  `vela-system` to the [system namespace](#system-namespace) and
+  [cluster-scoped](#cluster-scoped-writes) rules; `--allow-cross-namespace-resource` lifts neither.
+
   A release already installed is not checked again until its next install or upgrade (a change to
   its values or chart), which then fails the workflow. Move cluster-scoped objects and CRDs out of
   such charts, or install them another way, before you change those releases.
@@ -796,6 +803,159 @@ reports these Applications as `global-policy-names`. See
   template again.
 - **Optional:** `admissionWebhooks.clientAuth.*` (mutual TLS) and `admissionWebhooks.networkPolicy.*`
   keep callers of the webhook to the API server. Both are off by default.
+
+## Tenant isolation {#tenant-isolation}
+
+v1.12 confines what definitions read and write, and what an Application outside `vela-system`
+writes, to its own namespace and what an administrator grants. The rules are in
+[Tenant Isolation](/docs/next/platform-engineers/auth/tenant-isolation/); the sections below say what each means for an upgrade.
+
+Each rule has a `--legacy-*` flag (chart `legacy.*`) taking `off`, `audit` or `on`. On v1.12 they
+default to `off`, so the new rule applies. The v1.11 and v1.10 patch releases that carry them<!-- pending kubevela#7916 (release-1.11), #7915 (release-1.10) --> take the same
+flags (v1.10 has no `--legacy-platform-policy-helm`) defaulting to `audit`: the old behaviour stays,
+and each use that v1.12 will refuse is reported in the `kubevela_legacy_behaviour_total` metric, a log
+line and a Warning Event on the Application. Run that release for a while and fix what it reports.
+If something still depends on the old behaviour after you upgrade, set its flag back to `audit` (or
+`on`), one at a time, and turn it off again once it is fixed:
+
+| Flag | Chart value | Keeps |
+| --- | --- | --- |
+| `--legacy-cross-namespace-reads` | `legacy.crossNamespaceReads` | Reads in any namespace and on other clusters |
+| `--legacy-cluster-scoped-reads` | `legacy.clusterScopedReads` | Reads of cluster-scoped objects |
+| `--legacy-cross-namespace-writes` | `legacy.crossNamespaceWrites` | Tenant definitions writing to any namespace and other clusters, and Applications outside `vela-system` writing into it |
+| `--legacy-cluster-scoped-writes` | `legacy.clusterScopedWrites` | Cluster-scoped writes by tenant definitions, and by Applications their Namespace does not allow |
+| `--legacy-workload-read-providers` | `legacy.workloadReadProviders` | `vela/kube` and `vela/velaconfig` reads in component, trait and default-scope policy templates |
+| `--legacy-platform-policy-helm` | `legacy.platformPolicyHelm` | `vela/helm` in Application-scoped and global policies in `vela-system` |
+| `--legacy-namespaced-packages` | `legacy.namespacedPackages` | CueX Packages loaded from every namespace |
+| `--legacy-package-provider-insecure-tls` | `legacy.packageProviderInsecureTLS` | Package providers called without verifying TLS |
+| `--legacy-ref-objects-cluster-scoped` | `legacy.refObjectsClusterScoped` | ref-objects naming cluster-scoped kinds under `--ref-objects-available-scope=namespace` |
+| `--legacy-revision-writes` | `legacy.revisionWrites` | ApplicationRevisions written by users other than vela-core and `revisionWriters` |
+| `--legacy-pinned-revision-owner` | `legacy.pinnedRevisionOwner` | A pinned Application rendering from a revision the controller did not make for it |
+| `--legacy-service-account-role-verbs` | `legacy.serviceAccountRoleVerbs` | The `service-account` trait granting `escalate`, `bind`, `impersonate`, or `*` on roles or identities, outside `vela-system` |
+| `--legacy-flux-tree-labels` | `legacy.fluxTreeLabels` | Every Flux-labelled object counted as a Flux release's child in the resource tree |
+| `--legacy-workflow-context-reference` | `legacy.workflowContextReference` | A revision copying a workflow context ConfigMap that is not the Application's own |
+| `--legacy-terraform-shared-cache` | `legacy.terraformSharedCache` | A Terraform module read from a same-named definition's clone when its own fails |
+
+The pre-upgrade check reads some of these values, but not yet every `legacy.*` set to `audit` or
+`on`, so it may report as refused something your values would keep.
+
+### Definition confinement {#definition-confinement}
+
+- **Reads.** A `vela/kube` get or list from a template, source or workflow step must be in the
+  Application's namespace, or in a namespace whose `definition.oam.dev/readable-from` annotation
+  lists it. A Secret in another namespace needs that annotation on the Secret itself, and pod logs,
+  lists across every namespace and cluster-scoped objects are not read. The shipped `read-object`,
+  `depends-on-app`, `collect-service-endpoints` and `generate-jdbc-connection` steps, and the
+  `vela-addon` source for Applications outside `vela-system`, need the same grants.
+- **Tenant writes.** A definition installed outside `vela-system` writes only into the Application's
+  namespace, the namespaces its topology places it in, and namespaces whose
+  `definition.oam.dev/writable-from` lists it: never cluster-scoped objects, another cluster, or RBAC,
+  ServiceAccounts, NetworkPolicies, quotas or Secrets in another namespace. `--allow-cross-namespace-resource`
+  does not lift this.
+- A step that fails on a refusal stays failed once you add the grant: run `vela workflow restart`.
+
+The pre-upgrade check lists the definitions and Applications affected as `tenant-definitions`,
+`cross-namespace-reads` and `vela-addon-source`. Grant what they need before the upgrade:
+
+```shell
+kubectl annotate namespace shared definition.oam.dev/readable-from=team-a
+kubectl annotate namespace team-a-jobs definition.oam.dev/writable-from=team-a
+```
+
+or set `legacy.crossNamespaceReads` / `legacy.crossNamespaceWrites` (and their `clusterScoped`
+counterparts) to `audit` while you do. See
+[What a definition may read](/docs/next/platform-engineers/auth/tenant-isolation/#reads) and [Granting access across namespaces](/docs/next/platform-engineers/auth/tenant-isolation/#grants).
+
+### Template providers {#definition-providers}
+
+Component, trait and default-scope policy templates render on every reconcile and at admission, so
+v1.12 compiles them only with `helm`, `addon`, `crate`, `base64`, `cue` and `util`:
+
+- A template calling `kube.#Apply` or `#Patch`, `vela/http`, `vela/config` or `vela/registry` is
+  refused at admission, and every render of an existing one fails. No flag keeps this: move writes
+  into a WorkflowStepDefinition and remote data into a SourceDefinition. The check lists these as
+  `workload-writes`.
+- A template reading with `vela/kube` or `vela/velaconfig` `#Read` fails to render unless
+  `legacy.workloadReadProviders` is `audit` or `on`. The check lists these as `workload-reads`; move
+  the read into a SourceDefinition.
+- No Application-scoped or global policy may import `vela/helm` (`legacy.platformPolicyHelm` keeps it
+  for those in `vela-system`): deploy the chart with a `helmchart` component.
+
+See [What templates may call](/docs/next/platform-engineers/auth/tenant-isolation/#template-providers).
+
+### CueX Packages {#packages}
+
+- Packages load only from `vela-system`. A Package anywhere else is ignored, and definitions that
+  import it fail to render. Review it (its provider runs inside the controller for every tenant)
+  and move it to `vela-system`, or set `legacy.namespacedPackages: audit` while you do.
+- A Package whose path is under `vela/`, whose name is a built-in provider's, or whose name or path
+  another Package already uses, is never loaded. Rename it and update the definitions that use it.
+- Provider calls go through the outbound HTTP guard, with a timeout and a response bound, and verify
+  TLS (`legacy.packageProviderInsecureTLS` keeps unverified calls).
+- An Application-scoped PolicyDefinition outside `vela-system` cannot import Packages.
+
+The check lists these as `packages` and `tenant-policy-packages`. See
+[External Packages](/docs/next/platform-engineers/cue/external-packages/).
+
+### The system namespace {#system-namespace}
+
+An Application outside `vela-system` no longer writes into it, whatever definition renders the
+object or policy places it, unless a system definition lists the kind in
+`definition.oam.dev/allowed-system-namespace-types`. The shipped `crate` and `addon` types list
+`Application`, so crates and addons still install from any namespace. Applications in `vela-system`
+are unchanged.
+
+The check reads each Application's ResourceTracker and lists the objects it wrote into `vela-system`
+as `system-namespace-writes`. Move those objects out of `vela-system`, or the Application into it, or
+set `legacy.crossNamespaceWrites: audit` while you move them. Trackers are compressed by default;
+the check needs `zstd` to read them, and lists a tracker it cannot read as `resourcetrackers-unread`.
+See [Applications outside vela-system](/docs/next/platform-engineers/auth/tenant-isolation/#applications-outside-vela-system).
+
+### Cluster-scoped objects {#cluster-scoped-writes}
+
+An Application outside `vela-system` writes a cluster-scoped object, or one of a kind no cluster
+reports, only when its Namespace lists the kind in `app.oam.dev/allowed-cluster-scoped-types`
+(`Kind.version.group`, comma-separated, no wildcard):
+
+```shell
+kubectl annotate namespace team-a app.oam.dev/allowed-cluster-scoped-types=ClusterIssuer.v1.cert-manager.io
+```
+
+With `controllerArgs.enableDefinitionClusterScopedTypes`, a ComponentDefinition or TraitDefinition in
+`vela-system` can grant kinds for every namespace with `definition.oam.dev/allowed-cluster-scoped-types`.
+A Helm release that already holds such an object keeps running, and its next install or upgrade is
+refused. The check lists Applications as `cluster-scoped-writes`, and Helm releases as
+`helm-cluster-scoped`; `legacy.clusterScopedWrites: audit` keeps them while you add the annotations.
+See [Applications outside vela-system](/docs/next/platform-engineers/auth/tenant-isolation/#applications-outside-vela-system).
+
+### Pinned revisions and revision writes {#pinned-revisions}
+
+- An Application pinned with `app.oam.dev/publishVersion` renders only from a revision the controller
+  made for it (controlled by the Application, with its name label), and otherwise fails instead of
+  rendering it. That includes a latest revision that a v1.11 CLI rollback (`vela up --revision`)
+  copied and the controller never reconciled. Set `app.oam.dev/publishVersion` to a new value to
+  recover one, or `legacy.pinnedRevisionOwner: audit` while you do. The check lists these as
+  `pinned-revision-owner`.
+- Only vela-core and the chart's `revisionWriters` may create ApplicationRevisions or change their
+  spec, owner references or `app.oam.dev/*` labels (`legacy.revisionWrites`). Add a backup tool that
+  restores revisions to `revisionWriters`. Upgrade the `vela` CLI with the server: a v1.11
+  `vela up --revision` prints the webhook's refusal, though its rollback still applies.
+
+See [Version control](/docs/next/end-user/version-control/).
+
+### Other tenant isolation changes {#tenant-isolation-other}
+
+- With `--ref-objects-available-scope=namespace`, ref-objects cannot refer to cluster-scoped kinds
+  (`legacy.refObjectsClusterScoped`). In every scope, an Application outside `vela-system` refers to
+  a Secret in another namespace only when the Secret's `definition.oam.dev/readable-from` lists the
+  Application's namespace (`legacy.crossNamespaceReads`).
+- Outside `vela-system`, the `service-account` trait refuses the `escalate`, `bind` and `impersonate`
+  verbs, and `*` on roles or identities (`legacy.serviceAccountRoleVerbs`).
+- The resource tree, status and endpoints drop Flux-labelled objects the HelmRelease or Kustomization
+  does not manage (`legacy.fluxTreeLabels`).
+- A source binding with `onStaleFailure: useStale` fails when a read check refuses its refresh.
+- The `configmap-local`, `vela-env`, `vela-app` and `vela-component` sources read the Application's
+  namespace (v1.12 alpha only).
 
 ## Workflow
 

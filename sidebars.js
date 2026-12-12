@@ -263,6 +263,7 @@ const sidebars = {
             'platform-engineers/auth/integration',
             'platform-engineers/auth/definition-rbac',
             'platform-engineers/auth/definition-restrictions',
+            'platform-engineers/auth/tenant-isolation',
           ],
         },
         {
