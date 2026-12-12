@@ -30,7 +30,7 @@ Some reads no Namespace grant covers:
 - **Lists across every namespace** are refused.
 - **Cluster-scoped objects** are refused, except that reading a Namespace counts as a read in the namespace it names, so a definition can read its own Application's Namespace.
 
-The workflow `query` and `ql` packages follow the same rule, and in vela-core a kube call that is not made for an Application is refused. The `vela` CLI runs as your own identity, so the CLI's own calls are unchanged.
+A workflow step's `vela/kube`, `query` and `ql` calls refuse a parameter key that matches a known parameter only in case, such as `Namespace` for `namespace`, so the check and the provider always read the same key. The workflow `query` and `ql` packages follow the same rule, and in vela-core a kube call that is not made for an Application is refused. The `vela` CLI runs as your own identity, so the CLI's own calls are unchanged.
 
 The shipped steps that read need the same grants: `read-object` of another namespace, `depends-on-app` on an Application in another namespace, `collect-service-endpoints` and `vela/query` reading another Application's resources, and `generate-jdbc-connection` reading a Secret in another namespace (a grant on the Secret itself). A step's delete by filter, such as the shipped `clean-jobs`, is checked as a list read too.
 
@@ -101,13 +101,15 @@ Platform definitions that pass objects through, `k8s-objects` and `helmchart`, c
 
 On a managed cluster, the namespaces the Application's topology places it into there count as its own, for reads and tenant writes. Grants are read on the hub only, and everything else on that cluster is refused. `vela-system` and `kube-*` namespaces on a managed cluster count as an Application's own only for an Application in that same namespace on the hub. The `configmap-local` source takes `from: hub` (the default, the Application's namespace on the hub) or `from: placement` (the placement namespace on a managed cluster).
 
+A `vela/kube` get or list that names a managed cluster reads that cluster through cluster-gateway, as the Application's user when authentication is on. That holds for every caller, policies and definitions in `vela-system` included; Until now the controller answered such a read from the hub.
+
 ## Other rules {#other-rules}
 
 - [CueX Packages](../cue/external-packages.md) load only from `vela-system`, and their provider calls go through the outbound HTTP guard with verified TLS.
-- Only vela-core, and the users or groups in the chart's `revisionWriters` (`--revision-writers`), may create ApplicationRevisions or change their spec, owner references or `app.oam.dev/*` labels.
+- Only vela-core, and the users or groups in the chart's `revisionWriters` (`--revision-writers`), may create ApplicationRevisions or change their spec, owner references or `app.oam.dev/*` labels. For a revision an Application controls, `--legacy-revision-writes` does not lift this.
 - An Application pinned with `app.oam.dev/publishVersion` renders only from a revision the controller made for it; see [Version control](../../end-user/version-control.md).
 - With `--ref-objects-available-scope=namespace`, [ref-objects](../../end-user/components/ref-objects.md) cannot refer to cluster-scoped kinds, and in every scope a Secret in another namespace needs its own `definition.oam.dev/readable-from`.
-- Outside `vela-system`, the `service-account` trait refuses the `escalate`, `bind` and `impersonate` verbs, and `*` on roles, clusterroles, users, groups, serviceaccounts, uids, userextras or every resource.
+- For an Application outside `vela-system`, judged by the Application's own namespace and not where its components are placed, the `service-account` trait refuses the `escalate`, `bind` and `impersonate` verbs, and `*` on roles, clusterroles, users, groups, serviceaccounts, uids, userextras or every resource.
 - The resource tree, status and endpoints count a Flux HelmRelease's or Kustomization's children only from what it manages.
 - A source binding with `onStaleFailure: useStale` fails, rather than serving its stored value, when a read check refuses its refresh.
 
@@ -132,9 +134,9 @@ The flags are temporary and will be removed in a later release. `vela dry-run`, 
 | `--legacy-namespaced-packages` | `legacy.namespacedPackages` | CueX Packages loaded from every namespace |
 | `--legacy-package-provider-insecure-tls` | `legacy.packageProviderInsecureTLS` | Package providers called without verifying their certificate |
 | `--legacy-ref-objects-cluster-scoped` | `legacy.refObjectsClusterScoped` | ref-objects referring to cluster-scoped kinds under `--ref-objects-available-scope=namespace` |
-| `--legacy-revision-writes` | `legacy.revisionWrites` | ApplicationRevisions written by users other than vela-core and `revisionWriters` |
+| `--legacy-revision-writes` | `legacy.revisionWrites` | ApplicationRevisions written by users other than vela-core and `revisionWriters`, except revisions an Application controls, which no mode opens |
 | `--legacy-pinned-revision-owner` | `legacy.pinnedRevisionOwner` | A pinned Application rendering from a revision the controller did not create for it |
-| `--legacy-service-account-role-verbs` | `legacy.serviceAccountRoleVerbs` | The `service-account` trait granting `escalate`, `bind` or `impersonate`, or `*` on roles or identities, outside `vela-system` |
+| `--legacy-service-account-role-verbs` | `legacy.serviceAccountRoleVerbs` | The `service-account` trait granting `escalate`, `bind` or `impersonate`, or `*` on roles or identities, for Applications outside `vela-system` |
 | `--legacy-flux-tree-labels` | `legacy.fluxTreeLabels` | Every object carrying a Flux release's labels counted as its child in the resource tree |
 | `--legacy-workflow-context-reference` | `legacy.workflowContextReference` | A revision copying a workflow context ConfigMap that is not the Application's own |
 | `--legacy-terraform-shared-cache` | `legacy.terraformSharedCache` | A Terraform module read from a same-named definition's clone when its own clone fails |

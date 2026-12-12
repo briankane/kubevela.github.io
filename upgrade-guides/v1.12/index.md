@@ -829,9 +829,9 @@ If something still depends on the old behaviour after you upgrade, set its flag 
 | `--legacy-namespaced-packages` | `legacy.namespacedPackages` | CueX Packages loaded from every namespace |
 | `--legacy-package-provider-insecure-tls` | `legacy.packageProviderInsecureTLS` | Package providers called without verifying TLS |
 | `--legacy-ref-objects-cluster-scoped` | `legacy.refObjectsClusterScoped` | ref-objects naming cluster-scoped kinds under `--ref-objects-available-scope=namespace` |
-| `--legacy-revision-writes` | `legacy.revisionWrites` | ApplicationRevisions written by users other than vela-core and `revisionWriters` |
+| `--legacy-revision-writes` | `legacy.revisionWrites` | ApplicationRevisions written by users other than vela-core and `revisionWriters`, except revisions an Application controls |
 | `--legacy-pinned-revision-owner` | `legacy.pinnedRevisionOwner` | A pinned Application rendering from a revision the controller did not make for it |
-| `--legacy-service-account-role-verbs` | `legacy.serviceAccountRoleVerbs` | The `service-account` trait granting `escalate`, `bind`, `impersonate`, or `*` on roles or identities, outside `vela-system` |
+| `--legacy-service-account-role-verbs` | `legacy.serviceAccountRoleVerbs` | The `service-account` trait granting `escalate`, `bind`, `impersonate`, or `*` on roles or identities, for Applications outside `vela-system` |
 | `--legacy-flux-tree-labels` | `legacy.fluxTreeLabels` | Every Flux-labelled object counted as a Flux release's child in the resource tree |
 | `--legacy-workflow-context-reference` | `legacy.workflowContextReference` | A revision copying a workflow context ConfigMap that is not the Application's own |
 | `--legacy-terraform-shared-cache` | `legacy.terraformSharedCache` | A Terraform module read from a same-named definition's clone when its own fails |
@@ -852,6 +852,16 @@ The pre-upgrade check reads some of these values, but not yet every `legacy.*` s
   `definition.oam.dev/writable-from` lists it: never cluster-scoped objects, another cluster, or RBAC,
   ServiceAccounts, NetworkPolicies, quotas or Secrets in another namespace. `--allow-cross-namespace-resource`
   does not lift this.
+- **Parameter names are read as written.** A workflow step's `vela/kube`, `vela/query` or `vela/ql`
+  call with a parameter key that matches a known parameter only in case (`Namespace` for
+  `namespace`, `$PARAMS` for `$params`) is refused rather than passed to the provider. Spell each
+  parameter as documented.
+- **Reads that name a cluster go to it.** A `vela/kube` get or list that names a managed cluster
+  reads that cluster through cluster-gateway, as the Application's user when authentication is on,
+  for every caller: sources (not only `configmap-local` with `from: placement`), crate conditions,
+  and policies and definitions in `vela-system`. Until now the controller answered such a read from the
+  hub. Check that each definition that names a cluster expects the managed cluster's object, and
+  that the managed cluster lets the reader see it.
 - A step that fails on a refusal stays failed once you add the grant: run `vela workflow restart`.
 
 The pre-upgrade check lists the definitions and Applications affected as `tenant-definitions`,
@@ -937,7 +947,9 @@ See [Applications outside vela-system](/docs/next/platform-engineers/auth/tenant
   recover one, or `legacy.pinnedRevisionOwner: audit` while you do. The check lists these as
   `pinned-revision-owner`.
 - Only vela-core and the chart's `revisionWriters` may create ApplicationRevisions or change their
-  spec, owner references or `app.oam.dev/*` labels (`legacy.revisionWrites`). Add a backup tool that
+  spec, owner references or `app.oam.dev/*` labels (`legacy.revisionWrites`). For a revision an
+  Application controls (its controller owner reference), this holds whatever `legacy.revisionWrites`
+  says; the flag keeps the v1.11 behaviour only for other revisions. Add a backup tool that
   restores revisions to `revisionWriters`. Upgrade the `vela` CLI with the server: a v1.11
   `vela up --revision` prints the webhook's refusal, though its rollback still applies.
 
@@ -968,8 +980,10 @@ See [Version control](/docs/next/end-user/version-control/).
   (`legacy.refObjectsClusterScoped`). In every scope, an Application outside `vela-system` refers to
   a Secret in another namespace only when the Secret's `definition.oam.dev/readable-from` lists the
   Application's namespace (`legacy.crossNamespaceReads`).
-- Outside `vela-system`, the `service-account` trait refuses the `escalate`, `bind` and `impersonate`
-  verbs, and `*` on roles or identities (`legacy.serviceAccountRoleVerbs`).
+- For an Application outside `vela-system`, the `service-account` trait refuses the `escalate`, `bind`
+  and `impersonate` verbs, and `*` on roles or identities (`legacy.serviceAccountRoleVerbs`). It judges
+  the Application's own namespace, not where its components are placed: a tenant Application placed
+  into `vela-system` is refused, and a `vela-system` Application placed elsewhere is not.
 - The resource tree, status and endpoints drop Flux-labelled objects the HelmRelease or Kustomization
   does not manage (`legacy.fluxTreeLabels`).
 - A source binding with `onStaleFailure: useStale` fails when a read check refuses its refresh.
