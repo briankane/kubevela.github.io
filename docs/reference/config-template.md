@@ -384,8 +384,9 @@ admission webhook "validating.config.oam.dev.v1alpha1.configs" denied the reques
   may use only a template in the Application's namespace or a system one.
 
 Cross-namespace uses that existed before an upgrade from v1.11 are kept when the template is
-migrated, if migration has evidence that KubeVela made them (a `create-config` step) or the
-operator vouches for them with `--grandfather-unverified`: they are listed in the template's
+migrated, if migration has evidence that KubeVela made them (an Application's ResourceTracker records
+the config Secret, as a `create-config` step leaves it, and the Secret is unchanged since v1.12
+first started) or the operator vouches for them with `--grandfather-unverified`: they are listed in the template's
 `config.oam.dev/grandfathered-configs` annotation, which can lose entries but not gain them. See
 [Configs in other namespaces](../upgrade-guides/v1.12/config-migration.md#configs-in-other-namespaces).
 

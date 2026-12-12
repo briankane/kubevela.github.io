@@ -264,8 +264,10 @@ Secret cache-db team-a    conflict 1 object(s) that objects-reference lists exis
 ```
 
 Check the objects it names. If one is not the config's, remove it from the Secret's
-`objects-reference` and migrate again. If you have checked them and they are the config's, migrate
-with `--grandfather-unverified`, which never adopts an object older than the Secret.
+`objects-reference`; the Secret then differs from what v1.12 recorded when it first started, so
+once you have checked the objects left on the list, migrate again with `--grandfather-unverified`.
+If you have checked them and they are the config's, migrate with `--grandfather-unverified`, which
+never adopts an object older than the Secret.
 
 ### Opting out
 
