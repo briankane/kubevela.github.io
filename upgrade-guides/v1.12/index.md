@@ -941,6 +941,25 @@ See [Applications outside vela-system](/docs/next/platform-engineers/auth/tenant
   restores revisions to `revisionWriters`. Upgrade the `vela` CLI with the server: a v1.11
   `vela up --revision` prints the webhook's refusal, though its rollback still applies.
 
+#### Revisions that exist at the upgrade {#application-revisions}
+
+The rule on revision writes applies from the upgrade on: v1.12 takes the ApplicationRevisions that
+exist when it starts as the controller's own, and an Application can reuse one whose
+`app.oam.dev/app-revision-hash` matches its spec. Review any revision KubeVela did not write before
+you upgrade, and delete it if you cannot account for it. The check lists, as `application-revisions`
+warnings, each revision named or labelled for an Application that:
+
+- is not owned by that Application (by its UID), has no `app.oam.dev/name` label, or is not named
+  `<app>-v<N>`;
+- is numbered past the Application's `status.latestRevision` (the controller also leaves one there
+  when an apply has not yet succeeded);
+- carries a hash other than the one `status.latestRevision` records for it, or the same hash as
+  another of the Application's revisions;
+- names an Application that does not exist, which one created with that name would take.
+
+The check does not recompute the hash, which anyone can compute and which v1.12 works out
+differently for a v1.11 revision, so a listed revision is for you to review, not a failure.
+
 See [Version control](/docs/next/end-user/version-control/).
 
 ### Other tenant isolation changes {#tenant-isolation-other}
