@@ -57,43 +57,76 @@ crate-as-component is disabled; enable the EnableCrateComponent feature gate to 
 
 ## What a crate registry is
 
-A crate registry is a name for an OCI repository prefix. For example, the name `catalog` can point to `oci://ghcr.io/myorg/crates`. The crate `aws-s3` is then stored at `ghcr.io/myorg/crates/aws-s3`, and each package version is a tag.
+A crate registry is a name for a place crates are fetched from. For example, the name `catalog` can point to `oci://ghcr.io/myorg/crates`. The crate `aws-s3` is then stored at `ghcr.io/myorg/crates/aws-s3`, and each package version is a tag.
 
 The name belongs to the cluster, not to the crate. Each cluster can point `catalog` to a different location. A `type: crate` component and the `vela crate` commands use the name, so the same Application works on all clusters.
 
-KubeVela stores the registries in the ConfigMap `vela-crate-registry` in `vela-system`. It stores the password of each registry in the Secret `crate-registry-<name>` in `vela-system`. Crate registries are separate from addon registries. A new installation has no crate registries.
+A crate registry is one of three kinds:
 
-Only OCI registries are supported. A Git repository or a Helm chart repository cannot hold crates.
+| Kind | Added as | A package version is | Credentials |
+| --- | --- | --- | --- |
+| OCI registry | `oci://host/prefix`, or `http://host/prefix` for a registry served without TLS | the tag `<version>` of `<prefix>/<name>` | `--username` and `--password`; none over `http://` |
+| Helm chart repository, such as ChartMuseum | `https://host/path --type helm` | the chart `<name>` at `<version>` in the repository's index | `--username` and `--password` |
+| Git repository | `--git https://host/org/repo.git` | the directory `<path>/<name>` at a tag | `--token` |
+
+KubeVela stores the crate registries in the ConfigMap `vela-crate-registry` in `vela-system`, and the credential of each in its own Secret, `crate-registry-<name>` in `vela-system`, under the key `token`. A new installation has no crate registries.
+
+Crate registries and [addon registries](../addon/addon-registry.md) share one list of names: a name in use in either cannot be added in the other. A crate can name an addon registry too, of any kind, so an addon registry you already have can hold crates. Where both lists hold a name, a crate reads the crate registry. An addon reads the crate registries it can: not a git crate registry, nor an OCI one added as `http://`.
 
 ## Add a registry
 
-Use `oci://` for a registry with TLS:
+Use `oci://` for an OCI registry with TLS:
 
 ```shell
 vela crate registry add catalog oci://ghcr.io/myorg/crates
 ```
 
-Use `http://` for a registry with no TLS, for example a local test registry:
+Use `http://` for an OCI registry with no TLS, for example a local test registry:
 
 ```shell
 vela crate registry add local http://registry.local:5000/crates
 ```
 
-The CLI rejects a URL that starts with `https://`, and it shows the `oci://` form of the URL:
+A URL that starts with `https://` could be any of the three kinds, so the CLI asks you to say which:
 
 ```text
-Error: crates cannot read a registry over https; "https://ghcr.io/myorg/crates" is either a Helm chart repository, which crates do not support, or an OCI registry addressed with the wrong scheme -- if it is the latter, use "oci://ghcr.io/myorg/crates"
+Error: cannot infer the registry type from "https://ghcr.io/myorg/crates": add a git repository with --git https://ghcr.io/myorg/crates, a Helm chart repository with --type helm, or an OCI registry as "oci://ghcr.io/myorg/crates"
 ```
 
-The CLI also rejects a URL with no scheme, such as `ghcr.io/myorg/crates`.
+The CLI also rejects a URL with no scheme, such as `ghcr.io/myorg/crates`, and a URL that carries a username or password: pass those with the flags, which keep them in the Secret.
 
-The `--type` flag is optional. The only type is `oci`, and the CLI reads it from the URL.
+The `--type` flag is optional for an OCI registry, which the CLI reads from `oci://` or `http://`. It takes `oci`, `helm` or `git`.
 
 The registry name becomes part of a Secret name. It must be a lowercase RFC 1123 subdomain, for example `catalog` or `team-a.crates`.
 
+### Add a Helm chart repository {#add-a-helm-chart-repository}
+
+```shell
+vela crate registry add museum https://charts.example.com/crates --type helm
+```
+
+A crate registry at `http://` is an OCI registry, so a Helm chart repository must be `https://`. To use a chart repository served over `http://`, add it as an addon registry with `vela addon registry add --type helm`.
+
+### Add a git repository {#add-a-git-repository}
+
+```shell
+vela crate registry add team --git https://github.com/myorg/platform.git --path crates
+```
+
+A git registry is read, not published to: you publish a version by tagging the repository.
+
+- `--path` is the directory that holds a directory per crate, the repository root when unset.
+- `--tag-format` is `{name}-{version}` (the default), where one repository holds many crates, each tagged on its own (`aws-s3-1.2.0`), or `v{version}`, where every crate in the repository is released together (`v1.2.0`). With `v{version}`, a one-crate repository can keep its crate at `--path` itself: `<path>/<name>` is read when it exists, and `<path>` only when it does not.
+- `--token` (or `--token-stdin`) is sent over https. The URL must be `https://`, or `http://` without a token.
+- The fetch is shallow, at most 50 MiB, and reads no submodules or Git LFS content.
+
+```shell
+printf '%s' "$TOKEN" | vela crate registry add kit --git https://github.com/myorg/kit.git --tag-format 'v{version}' --token-stdin
+```
+
 ### Add a registry that needs a password
 
-Give a username and a password. Give both, or neither. Read the password from stdin, so it does not go into your shell history:
+For an OCI registry or a Helm chart repository, give a username and a password. Give both, or neither. Read the password from stdin, so it does not go into your shell history:
 
 ```shell
 printf '%s' "$REGISTRY_TOKEN" | vela crate registry add ghcr oci://ghcr.io/myorg/crates \
@@ -102,7 +135,7 @@ printf '%s' "$REGISTRY_TOKEN" | vela crate registry add ghcr oci://ghcr.io/myorg
 
 `--password` is also available, but the value is visible in the process list and in the shell history.
 
-An `http://` registry does not accept credentials. The CLI rejects the command:
+An OCI registry at `http://` does not accept credentials. The CLI rejects the command:
 
 ```text
 Error: credentials are not supported for http:// crate registries; use oci:// for authenticated registries
@@ -141,13 +174,15 @@ vela crate registry get ghcr
 Example output:
 
 ```text
-NAME   	TYPE	URL                       	PATH
-catalog	oci 	oci://ghcr.io/myorg/crates
-ghcr   	oci 	oci://ghcr.io/myorg/crates
+NAME   	TYPE	URL                       	PATH	ADDED AS
+catalog	oci 	oci://ghcr.io/myorg/crates	    	crate
+ghcr   	oci 	oci://ghcr.io/myorg/crates	    	crate
 
-NAME	TYPE	URL                       	USERNAME
-ghcr	oci 	oci://ghcr.io/myorg/crates	my-github-user
+NAME	TYPE	URL                       	USERNAME      	ADDED AS
+ghcr	oci 	oci://ghcr.io/myorg/crates	my-github-user	crate
 ```
+
+`list` shows the crate registries, then the addon registries a crate can read. `ADDED AS` says which list a registry is in; change or delete an addon registry with `vela addon registry`.
 
 ## Change or delete a registry
 
@@ -159,7 +194,7 @@ vela crate registry update catalog oci://ghcr.io/myorg/crates-mirror
 
 `add` with a name that exists replaces that registry. Use `update` when you want the command to fail on a wrong name.
 
-If you change the URL and give no new password, KubeVela keeps the stored credentials only when the registry host stays the same. When `update` changes the host, KubeVela deletes the stored credentials and the Secret.
+If you change the URL and give no new password or token, KubeVela keeps the stored credentials only when the registry stays the same kind on the same host. When `update` changes the host, KubeVela deletes the stored credentials and the Secret.
 
 ```shell
 vela crate registry delete catalog
@@ -173,15 +208,15 @@ A `type: crate` component and `vela crate deploy` take an optional registry name
 
 | Registry name | Result |
 | --- | --- |
-| A name from `vela crate registry list` | KubeVela uses that registry. |
+| A name from `vela crate registry list` | KubeVela uses that registry: the crate registry of that name, or else the addon registry. |
 | A name that is not configured | Admission rejects the Application. See the error below. |
-| Empty, and the cluster has one registry | KubeVela uses that registry. |
-| Empty, and the cluster has two or more registries | KubeVela uses the registry named `catalog`. If no registry has that name, the install fails. |
+| Empty, and the cluster has one crate registry | KubeVela uses that registry. Addon registries are not counted. |
+| Empty, and the cluster has two or more crate registries | KubeVela uses the one named `catalog`. If none has that name, the install fails. |
 
 Admission checks a registry name that you set. If the name is not configured, admission rejects the Application. The message lists the names that you can use:
 
 ```text
-"spec.components[0].properties.registry": is not a configured crate registry; configured: [catalog]
+"spec.components[0].properties.registry": is not a configured crate or addon registry; configured: [catalog]
 ```
 
 Admission does not check these two cases. KubeVela resolves the registry when it fetches the package, and the workflow step of the `type: crate` component fails.
@@ -202,7 +237,7 @@ crate registry "photos-store" not found; configured registries: catalog (crate r
 
 ## Publish credentials
 
-`vela crate publish` pushes from your workstation or from CI. You can give the target in two ways.
+`vela crate publish` pushes from your workstation or from CI, to an OCI registry or a ChartMuseum Helm chart repository. A git registry is published to by tagging the repository, not with `vela crate publish`. You can give the target in two ways.
 
 With `--registry`, the CLI reads the URL and the credentials of that registry from the cluster. `--username` and `--password` replace the stored credentials for this push.
 
