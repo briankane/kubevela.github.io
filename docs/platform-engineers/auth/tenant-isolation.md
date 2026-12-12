@@ -13,7 +13,7 @@ The rules are on by default. Each has a temporary `--legacy-*` flag that keeps t
 | The system definition namespace, `vela-system` | Platform | Write anywhere the Application's own rules allow (see [Applications outside vela-system](#applications-outside-vela-system)) |
 | Any other namespace | Tenant | Write only into the Application's namespace, the namespaces its topology places it in, and namespaces that grant it |
 
-Reads follow the same rule for every tier. A workflow step whose definition cannot be identified is treated as tenant tier.
+Reads follow the same rule for every tier, except for Application-scoped and global policies installed in `vela-system` (see [What templates may call](#template-providers)). A workflow step whose definition cannot be identified is treated as tenant tier.
 
 ## What a definition may read {#reads}
 
@@ -49,7 +49,7 @@ A write grant for a kind that creates pods (Deployments, Jobs and the like) lets
 
 ## Granting access across namespaces {#grants}
 
-The grants are annotations on Namespace objects, so only someone who can edit Namespaces can set them; an Application can never grant itself access.
+The grants are annotations on Namespace objects, and for a Secret on the Secret itself, so only someone who can edit that Namespace or Secret can set them; an Application can never grant itself access.
 
 | Annotation | On | Value |
 | --- | --- | --- |

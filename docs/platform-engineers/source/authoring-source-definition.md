@@ -74,6 +74,12 @@ template: {
 }
 ```
 
+The ConfigMap is in `kube-system`, so this source reads it only for Applications whose namespace `kube-system` grants a read (see [Tenant Isolation](../auth/tenant-isolation.md#grants)). Narrow the grant to ConfigMaps with `definition.oam.dev/readable-except`, or keep such facts in a namespace of their own:
+
+```shell
+kubectl annotate namespace kube-system definition.oam.dev/readable-from=team-a
+```
+
 Apply it with `vela def apply`, not `kubectl apply`, because the file uses the `vela def` CUE format:
 
 ```bash

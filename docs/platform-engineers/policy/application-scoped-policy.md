@@ -421,7 +421,7 @@ With `controllerArgs.allowSkipGlobalPolicies` on, a global policy that fails is 
 
 Application-scoped and global PolicyDefinitions installed in `vela-system` have access to [CueX](../cue/external-packages.md) providers, such as `vela/kube` (`kube.#Get`, `kube.#List`) and `vela/http` (`http.#Do`, through the [outbound HTTP guard](../system-operation/workflow-http-protection.md)), and to the Packages in `vela-system`, enabling them to read Kubernetes resources or call external APIs as part of policy evaluation. This makes it possible to enrich the Application context with data sourced from outside the Application itself.
 
-- An Application-scoped PolicyDefinition installed in any other namespace gets [confined reads](../auth/tenant-isolation.md#reads), no network and no Packages.
+- An Application-scoped or global PolicyDefinition installed in any other namespace (global ones there need `--allow-namespace-global-policies`) gets [confined reads](../auth/tenant-isolation.md#reads), no network and no Packages.
 - No Application-scoped or global policy may import `vela/helm`, since its `#Render` installs a release that nothing tracks. Deploy the chart with a `helmchart` component.
 - No policy may write: `kube.#Apply` and `#Patch` are refused.
 
