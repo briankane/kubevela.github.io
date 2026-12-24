@@ -54,7 +54,7 @@ On the hub, vela-core runs vela-agent too, for components placed on the hub's ow
 
 - **KubeVela v1.13 or later**, on the hub and on every cluster you dispatch to.
 - **Clusters joined to the hub** with `vela cluster join`, as for any multi-cluster delivery
-  ([Multi-cluster delivery](../../case-studies/multi-cluster.md)).
+  ([Multi-cluster delivery](../../end-user/policies/multi-cluster.md)).
 - Only the `deploy` and `apply-component` workflow steps dispatch Components. Other steps that
   apply resources, such as `apply-object`, still apply them from the hub.
 - The prism resource APIs, and VelaUX until it's built against v1.13, list a dispatched
